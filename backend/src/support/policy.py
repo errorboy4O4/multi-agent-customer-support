@@ -33,6 +33,11 @@ class ItemFacts:
     refund_locked: bool  # in a refund request that wasn't rejected (D10 rule b)
     exchanged: bool
 
+    def __post_init__(self) -> None:
+        # Database rows give plain str: convert, so an unknown value raises ValueError
+        # here instead of giving a wrong verdict later (M2 review I1).
+        object.__setattr__(self, "category", Category(self.category))
+
 
 @dataclass(frozen=True)
 class OrderFacts:
@@ -43,6 +48,11 @@ class OrderFacts:
     coupon_discount_paise: int
     shipping_fee_paise: int
     items: tuple[ItemFacts, ...]
+
+    def __post_init__(self) -> None:
+        # The checks below compare members with `is`; a plain "cod" would never match.
+        object.__setattr__(self, "status", OrderStatus(self.status))
+        object.__setattr__(self, "payment_method", PaymentMethod(self.payment_method))
 
 
 class Verdict(StrEnum):
@@ -123,7 +133,7 @@ def damage_report_in_time(delivered_at: datetime, now: datetime) -> bool:
 
 def refund_method_for(payment: PaymentMethod) -> RefundMethod:
     # D2a: prepaid goes back to the original method. COD is store credit only in v1 (D15).
-    if payment is PaymentMethod.COD:
+    if PaymentMethod(payment) is PaymentMethod.COD:
         return RefundMethod.STORE_CREDIT
     return RefundMethod.ORIGINAL_PAYMENT
 

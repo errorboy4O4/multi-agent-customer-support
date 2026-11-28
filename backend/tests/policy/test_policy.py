@@ -161,6 +161,39 @@ def test_refund_method_for() -> None:
     assert refund_method_for(PaymentMethod.CARD) is RefundMethod.ORIGINAL_PAYMENT
 
 
+def test_plain_strings_from_db_rows_become_enums() -> None:
+    # psycopg returns text columns as plain str, and M3 builds facts from those rows
+    # (M2 review I1): "cod" must still mean store credit (D15).
+    assert refund_method_for("cod") is RefundMethod.STORE_CREDIT  # type: ignore[arg-type]
+    item = _item(1, 100000, category="innerwear")  # type: ignore[arg-type]
+    assert item.category is Category.INNERWEAR
+    order = OrderFacts(
+        order_id="ORD-1",
+        status="delivered",  # type: ignore[arg-type]
+        payment_method="cod",  # type: ignore[arg-type]
+        delivered_at=DELIVERED,
+        coupon_discount_paise=0,
+        shipping_fee_paise=0,
+        items=(_item(2, 50000),),
+    )
+    assert (order.status, order.payment_method) == (OrderStatus.DELIVERED, PaymentMethod.COD)
+    assert type(order.status) is OrderStatus and type(order.payment_method) is PaymentMethod
+    assert decide_refund(order, ["ITM-1-2"], NOW).refund_method is RefundMethod.STORE_CREDIT
+    rto = replace(order, status="rto", delivered_at=None)  # type: ignore[arg-type]
+    assert decide_refund(rto, ["ITM-1-2"], NOW).verdicts == {
+        "ITM-1-2": Verdict.COD_RTO_NOTHING_TO_REFUND
+    }
+    cancelled = replace(order, status="cancelled", delivered_at=None)  # type: ignore[arg-type]
+    assert decide_refund(cancelled, ["ITM-1-2"], NOW).verdicts == {
+        "ITM-1-2": Verdict.ORDER_CANCELLED
+    }
+    # A value the database can't hold is a bug in the caller, not a verdict.
+    with pytest.raises(ValueError):
+        replace(order, payment_method="cash")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        _item(3, 100000, category="hat")  # type: ignore[arg-type]
+
+
 def test_refund_delivered_prepaid_with_coupon() -> None:
     order = _order([_item(1, 100000), _item(2, 50000)], coupon=30000)
     decision = decide_refund(order, ["ITM-1-1"], NOW)

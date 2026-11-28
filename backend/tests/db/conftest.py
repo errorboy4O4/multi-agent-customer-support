@@ -51,3 +51,16 @@ def conn(fresh_db: str) -> Iterator[psycopg.Connection]:
     """A connection inside a transaction that is always rolled back."""
     with connect(fresh_db) as c, c.transaction(force_rollback=True):
         yield c
+
+
+@pytest.fixture
+def db(fresh_db: str) -> Iterator[psycopg.Connection]:
+    """An autocommit connection for tests that must commit, so commit-time checks run.
+
+    It resets the store on entry and exit, so the other db tests always find the seed.
+    """
+    with connect(fresh_db) as c:
+        c.autocommit = True
+        reset_store(c)
+        yield c
+        reset_store(c)

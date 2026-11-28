@@ -51,7 +51,8 @@ A support system for a fictional Indian fashion D2C store (D2). A router sends e
   - "COD disabled after 2+ RTOs" isn't implemented (D7);
   - damaged-item photos aren't verified (D2a);
   - COD refunds are store credit only, and a bank or UPI transfer request goes to a human (D15, a deviation from D2a);
-  - no real login, and the staff screens are unprotected (D11).
+  - no real login, and the staff screens are unprotected (D11);
+  - the database enforces one claim per item and one payout per request (D10), but a refund's amount and method are checked in code by the policy module, not by the database (M2 review I2).
 - **§7.11 (the industry edition and system-design depth) is out of v1.**
 
 ## 4. Success criteria

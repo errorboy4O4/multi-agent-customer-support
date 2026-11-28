@@ -392,19 +392,57 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
 - [x] **Step 2: Run them. Expect failures.**
 - [x] **Step 3: Implement.** The M1 runner (`evals/model_check/run_check.py`) is unchanged: `on_record` defaults to `None`, and all 139 existing tests must still pass.
 - [x] **Step 4: Run all the checks.** Expected: they all pass, and CI passes with the Postgres service.
-- [ ] **Step 5: Commit.** `git commit -m "feat(db): log schema; wrapper logs each call to log.llm_calls (D8)"`
+- [x] **Step 5: Commit.** `git commit -m "feat(db): log schema; wrapper logs each call to log.llm_calls (D8)"` (done as 4fe3e33; pushed, CI passed)
 
 ### Task 7: Close M2
 
-- [ ] **Step 1: The fresh whole-branch review** on the most capable model, as in M1. Report its findings before fixing anything.
-- [ ] **Step 2: Record what M2 decided and deferred** in this plan:
+- [x] **Step 1: The fresh whole-branch review** on the most capable model, as in M1. Report its findings before fixing anything. (Done 28–29 Nov 2026: 0 Critical, 4 Important, 6 Minor; outcome in "M2 review and close" below.)
+- [x] **Step 2: Record what M2 decided and deferred** in this plan:
   - anything decided during the build;
   - the demo's "now" question, for M7;
   - the store rename, required before M4.
 
-  (The six decision answers and D15 are already recorded.)
-- [ ] **Step 3: The owner approves the new context.md §10 wording.** Then edit it (context.md is git-ignored, so the edit stays local).
+  (The six decision answers and D15 are already recorded.) (Done: "M2 review and close" below.)
+- [x] **Step 3: The owner approves the new context.md §10 wording.** Then edit it (context.md is git-ignored, so the edit stays local).
 - [ ] **Step 4: Commit and push**, each with the owner's yes.
+
+
+### M2 review and close: decided and carried forward
+
+**Decided during the build** (each recorded with what it costs if wrong in the executor's ledger):
+- Work stayed on `main`, as in M1; every push had the owner's yes.
+- Postgres 18 (Neon's default for new projects); the local container uses host port 5433 because a native Postgres service owns 5432.
+- Migration checksums ignore CRLF vs LF.
+- `ON UPDATE RESTRICT` raises `RestrictViolation` (SQLSTATE 23001), not a plain foreign-key error, and M3 must catch that class.
+- Handoffs that name an order must name the customer's own order (a composite foreign key).
+- A prepaid RTO skips the non-returnable and window checks; exchange verdicts as in Task 3; impossible inputs raise `ValueError`.
+- `Scenario` carries its own order spec; the coupon rules, timelines and filler rules as approved at the Task 4 review.
+- `connect()` passes `connect_timeout=5` (psycopg kept trying for up to 130 s).
+- The log schema's extra CHECKs and NOT NULLs, and its named constraints.
+
+**Fixed in the review's fix pass (owner approved 29 Nov 2026):**
+- **I1.** `ItemFacts` and `OrderFacts` convert plain strings to the enum types when created, and `refund_method_for` does the same, so a database row's `"cod"` still means store credit (D15). An unknown value raises `ValueError`.
+- **I2, option A.** Migration `003_refund_guards.sql`: claim rows and payouts can't be deleted, and every refund request must have at least one item, checked at commit.
+- **I2, extended (owner approved 29 Nov 2026).** Found while fixing I2: a paid claim could be moved to another item or request, and a payout repointed to another request. 003 now makes payouts fully unchangeable, and claim rows refuse any update to their request, order or item; the status copy that `ON UPDATE CASCADE` keeps in sync still works.
+- **Enforced in code, not in the database** (D3 tightening 1, `support.policy`): the amount is at most what was paid for the items (plus shipping for a prepaid RTO), and the refund method matches the payment (D15). This is listed in spec.md §3's known limitations, which the README's list is built from. A SQL copy of the coupon split would be a second source of truth.
+
+**Carried forward to M3's "Decisions before code":**
+1. **Refund vs exchange race (review I3).** The database doesn't stop one item from being both refunded and exchanged. Both tools lock the item rows (`SELECT ... FOR UPDATE`) before the policy check, and M3's concurrency tests include a concurrent refund and exchange of one item.
+2. **One store clock (review I4).** The seed is anchored at `STORE_NOW`, while runtime columns default to the database's `now()`. Decide the one clock the tools pass to the policy and write explicitly into `created_at`, `decided_at` and the payout time, so a test or eval row is never dated before the seeded history. The demo's "now" stays an M7 question (decision 5).
+3. **The refund-request lifecycle.** Nothing in the database stops approved → pending, or an amount edit before the payout. The approval and payout functions (M3 item 2) guard the transition with one conditional `UPDATE ... SET status = 'approved' ... WHERE id = %s AND status = 'pending'` and a row-count check, never read-then-write; approval takes no amount.
+4. **Two kinds of `ValueError`.** The policy raises `ValueError` both for bad input (empty or repeated `item_ids`) and for a broken order row; M3 maps only the first to `invalid_argument` (D14).
+5. **Unparseable tool arguments.** `log.tool_calls.args` is NOT NULL, so arguments that aren't valid JSON are stored as a JSON string.
+
+**Carried forward elsewhere:**
+- **M4, required before it starts:** the store rename; check the new name against real brands.
+- **M5:** customers 1–5 also own filler orders, and customer 5's prepaid RTO ORD-1173 is refundable at `STORE_NOW`. The test drafter targets order IDs.
+- **M7:** the demo's "now" (decision 5), and whether `connect_timeout=5` is enough for a Neon compute waking from suspend.
+
+**Deferred minors (from the review, not fixed):**
+- The migrate CLI applies its files all-or-nothing, not each in its own transaction as Task 1 says (the tests use autocommit and do get one transaction per file).
+- The runner doesn't notice an applied migration whose file was deleted.
+- `decide_refund` could return eligible with ₹0 if a coupon ever equalled an item's price; impossible with today's coupons.
+- `test_timestamps_derive_from_now` skips the exchanges table.
 
 ---
 

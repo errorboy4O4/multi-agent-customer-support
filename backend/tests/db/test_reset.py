@@ -1,16 +1,13 @@
 """The reset rebuilds the identical seed, IDs included (D10, spec §4 A6; M2 plan, Task 5).
 
-These tests commit, so each uses its own autocommit connection and resets again on the
-way out: the other db tests always find the plain seed.
+These tests commit, so they use the autocommit `db` fixture (conftest.py), which resets
+again on the way out: the other db tests always find the plain seed.
 """
-
-from collections.abc import Iterator
 
 import psycopg
 import pytest
 from psycopg import sql
 
-from support.db.connection import connect
 from support.db.reset import reset_store, table_hashes
 from support.seed.build import Seed, build_seed
 
@@ -34,15 +31,6 @@ def seed() -> Seed:
     return build_seed()
 
 
-@pytest.fixture
-def db(fresh_db: str, seed: Seed) -> Iterator[psycopg.Connection]:
-    with connect(fresh_db) as c:
-        c.autocommit = True
-        reset_store(c, seed)
-        yield c
-        reset_store(c, seed)
-
-
 def _count(conn: psycopg.Connection, table: str) -> int:
     row = conn.execute(sql.SQL("SELECT count(*) FROM store.{}").format(sql.Identifier(table)))
     result = row.fetchone()
@@ -51,11 +39,19 @@ def _count(conn: psycopg.Connection, table: str) -> int:
 
 
 def _new_refund_request(conn: psycopg.Connection) -> int:
-    row = conn.execute(
-        "INSERT INTO store.refund_requests (order_id, customer_id, amount_paise, refund_method,"
-        " reason) VALUES ('ORD-1001', 1, 49900, 'original_payment', 'test') RETURNING id"
-    ).fetchone()
-    assert row is not None
+    # Request and item in one transaction: a request with no items is refused (003).
+    with conn.transaction():
+        row = conn.execute(
+            "INSERT INTO store.refund_requests (order_id, customer_id, amount_paise,"
+            " refund_method, reason) VALUES ('ORD-1001', 1, 49900, 'original_payment', 'test')"
+            " RETURNING id"
+        ).fetchone()
+        assert row is not None
+        conn.execute(
+            "INSERT INTO store.refund_request_items (refund_request_id, order_id, order_item_id)"
+            " VALUES (%s, 'ORD-1001', 'ITM-1001-1')",
+            (row[0],),
+        )
     return int(row[0])
 
 
