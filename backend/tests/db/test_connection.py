@@ -24,8 +24,9 @@ def test_describe_target_hides_password() -> None:
 
 
 def test_connect_fails_fast_when_server_never_answers() -> None:
-    # A socket that completes the TCP handshake and then says nothing: what a Docker port
-    # proxy does while the engine is down. Without connect_timeout, psycopg waits 130 s.
+    # A socket that completes the TCP handshake and then says nothing. Unlike a closed
+    # port (refused at once on Linux), this hangs on every OS without connect_timeout, so
+    # the test fails without the fix in CI too.
     with socket.socket() as silent:
         silent.bind(("127.0.0.1", 0))
         silent.listen()

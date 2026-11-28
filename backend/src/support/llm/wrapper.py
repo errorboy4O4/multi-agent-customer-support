@@ -6,7 +6,7 @@ hide several requests against the free-tier quota and distort D9's request count
 """
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -133,10 +133,28 @@ def classify_error(exc: BaseException) -> ErrorClass | None:
 
 
 def invoke_with_record(
-    model: Runnable[Any, Any], messages: list[BaseMessage], cfg: LLMConfig
+    model: Runnable[Any, Any],
+    messages: list[BaseMessage],
+    cfg: LLMConfig,
+    *,
+    on_record: Callable[[CallRecord], None] | None = None,
 ) -> tuple[AIMessage | None, CallRecord]:
     """One model call. A retryable provider error or Groq's tool_use_failed returns
-    (None, record); any other error raises."""
+    (None, record); any other error raises, with no record.
+
+    `on_record` gets every record before this returns (M4 writes it to log.llm_calls).
+    If it raises, so does this: a call that wasn't logged must not look as if it was,
+    or D4's token counts would be silently low.
+    """
+    reply, record = _invoke(model, messages, cfg)
+    if on_record is not None:
+        on_record(record)
+    return reply, record
+
+
+def _invoke(
+    model: Runnable[Any, Any], messages: list[BaseMessage], cfg: LLMConfig
+) -> tuple[AIMessage | None, CallRecord]:
     start = time.perf_counter()
     try:
         result = model.invoke(messages)

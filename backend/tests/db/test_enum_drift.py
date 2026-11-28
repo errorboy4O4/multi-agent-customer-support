@@ -1,41 +1,50 @@
-"""The Python enums and the SQL CHECK lists name the same values (M2 plan, Task 3).
+"""The Python value lists and the SQL CHECK lists name the same values (M2 plan, Tasks 3, 6).
 
-Both directions: an enum value the CHECK lacks would fail only at insert time, and a CHECK
-value the enum lacks would be a status the code can't represent.
+Both directions: a Python value the CHECK lacks would fail only at insert time, and a
+CHECK value Python lacks would be a status the code can't represent.
 """
 
 import re
 from enum import StrEnum
+from typing import get_args
 
 import psycopg
 import pytest
 
 from support.domain import Category, OrderStatus, PaymentMethod, RefundMethod
+from support.llm.wrapper import ErrorClass
 from support.tools.schemas import HandoffReason
 
 pytestmark = pytest.mark.db
 
-CHECKS: dict[str, type[StrEnum]] = {
-    "orders_status_check": OrderStatus,
-    "orders_payment_method_check": PaymentMethod,
-    "refund_requests_refund_method_check": RefundMethod,
-    "products_category_check": Category,
-    "handoffs_reason_check": HandoffReason,
+
+def _values(enum: type[StrEnum]) -> set[str]:
+    return {e.value for e in enum}
+
+
+# (schema, constraint name) -> the values the Python code uses.
+CHECKS: dict[tuple[str, str], set[str]] = {
+    ("store", "orders_status_check"): _values(OrderStatus),
+    ("store", "orders_payment_method_check"): _values(PaymentMethod),
+    ("store", "refund_requests_refund_method_check"): _values(RefundMethod),
+    ("store", "products_category_check"): _values(Category),
+    ("store", "handoffs_reason_check"): _values(HandoffReason),
+    ("log", "llm_calls_error_class_check"): set(get_args(ErrorClass)),
 }
 
 
-def _check_values(conn: psycopg.Connection, name: str) -> set[str]:
+def _check_values(conn: psycopg.Connection, schema: str, name: str) -> set[str]:
     row = conn.execute(
         "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c"
         " JOIN pg_namespace n ON n.oid = c.connamespace"
-        " WHERE n.nspname = 'store' AND c.conname = %s",
-        (name,),
+        " WHERE n.nspname = %s AND c.conname = %s",
+        (schema, name),
     ).fetchone()
-    assert row is not None, f"no CHECK constraint named {name}"
+    assert row is not None, f"no CHECK constraint named {schema}.{name}"
     # Postgres shows IN (...) as = ANY (ARRAY['a'::text, 'b'::text]).
     return set(re.findall(r"'([^']*)'", row[0]))
 
 
 def test_enums_match_check_constraints(conn: psycopg.Connection) -> None:
-    for name, enum in CHECKS.items():
-        assert _check_values(conn, name) == {e.value for e in enum}, name
+    for (schema, name), values in CHECKS.items():
+        assert _check_values(conn, schema, name) == values, name

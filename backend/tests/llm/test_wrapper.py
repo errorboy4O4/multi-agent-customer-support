@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,7 +15,7 @@ from langchain_google_genai.chat_models import GoogleRateLimitError
 from langchain_groq import ChatGroq
 
 from support.llm.config import ConfigError, LLMConfig
-from support.llm.wrapper import classify_error, get_chat_model, invoke_with_record
+from support.llm.wrapper import CallRecord, classify_error, get_chat_model, invoke_with_record
 
 GEMINI = LLMConfig(provider="gemini", model="gemini-test-model", temperature=1.0, effort="low")
 MESSAGES: list[BaseMessage] = [HumanMessage("Where is my order?")]
@@ -131,6 +133,52 @@ def test_provider_error_returns_none_message() -> None:
 def test_unclassified_error_propagates() -> None:
     with pytest.raises(ValueError):
         invoke_with_record(raising(ValueError("bug")), MESSAGES, GEMINI)
+
+
+# --- on_record: the hook the M4 graph uses to write log.llm_calls (M2 plan, Task 6) ---
+
+
+def test_on_record_called_for_success_and_retryable_error() -> None:
+    seen: list[CallRecord] = []
+    model = GenericFakeChatModel(messages=iter([AIMessage(content="ok")]))
+    _, ok = invoke_with_record(model, MESSAGES, GEMINI, on_record=seen.append)
+    assert seen == [ok]
+    _, limited = invoke_with_record(
+        raising(StatusError(429)), MESSAGES, GEMINI, on_record=seen.append
+    )
+    assert seen == [ok, limited] and limited.error_class == "rate_limit"
+    _, failed = invoke_with_record(
+        raising(groq_400("tool_use_failed")), MESSAGES, GROQ, on_record=seen.append
+    )
+    assert seen == [ok, limited, failed] and failed.error_class == "tool_use_failed"
+    # An unclassified error has no record, so nothing is logged and the error propagates.
+    with pytest.raises(ValueError):
+        invoke_with_record(raising(ValueError("bug")), MESSAGES, GEMINI, on_record=seen.append)
+    assert len(seen) == 3
+
+
+def test_on_record_error_propagates() -> None:
+    # A call that wasn't logged must not look as if it was (D4 needs complete token counts).
+    def broken_log(_: CallRecord) -> None:
+        raise RuntimeError("log write failed")
+
+    model = GenericFakeChatModel(messages=iter([AIMessage(content="ok")]))
+    with pytest.raises(RuntimeError, match="log write failed"):
+        invoke_with_record(model, MESSAGES, GEMINI, on_record=broken_log)
+    with pytest.raises(RuntimeError, match="log write failed"):
+        invoke_with_record(raising(StatusError(503)), MESSAGES, GEMINI, on_record=broken_log)
+
+
+def test_wrapper_does_not_import_db() -> None:
+    # A fresh interpreter: this test process may already have imported support.db.
+    code = (
+        "import sys, support.llm.wrapper\n"
+        "print(','.join(m for m in ('support.db', 'psycopg') if m in sys.modules))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == ""
 
 
 # --- get_chat_model (offline: builds the client, makes no request) ----------------

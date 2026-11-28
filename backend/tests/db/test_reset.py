@@ -94,6 +94,21 @@ def test_reset_clears_runtime_rows(db: psycopg.Connection, seed: Seed) -> None:
     assert _count(db, "refund_requests") == len(seed.refund_requests)
 
 
+def test_reset_keeps_log_rows(db: psycopg.Connection, seed: Seed) -> None:
+    # D10: the log outlives every reset, so eval runs can be read back afterwards.
+    row = db.execute(
+        "INSERT INTO log.llm_calls (provider, model, latency_ms) VALUES ('gemini', 'm', 1)"
+        " RETURNING id"
+    ).fetchone()
+    assert row is not None
+    try:
+        reset_store(db, seed)
+        kept = db.execute("SELECT count(*) FROM log.llm_calls WHERE id = %s", (row[0],))
+        assert kept.fetchone() == (1,)
+    finally:
+        db.execute("DELETE FROM log.llm_calls WHERE id = %s", (row[0],))
+
+
 def test_db_counts_match_seed(db: psycopg.Connection, seed: Seed) -> None:
     tables = [
         r[0] for r in db.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'store'")

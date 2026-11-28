@@ -360,7 +360,7 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
 - [x] **Step 2: Run them. Expect failures.**
 - [x] **Step 3: Implement.**
 - [x] **Step 4: Run all the checks**, then run the CLI once against `support_dev`. Expected: the tests pass, and the CLI prints the target without a password and the counts 50 / 40 / 200.
-- [ ] **Step 5: Commit.** `git commit -m "feat(db): seed loader and deterministic reset (RESTART IDENTITY)"`
+- [x] **Step 5: Commit.** `git commit -m "feat(db): seed loader and deterministic reset (RESTART IDENTITY)"` (done as 8ff9329; pushed, CI passed)
 
 ### Task 6: The `log` schema, and the wrapper logging to `log.llm_calls` (D8, D10)
 
@@ -381,7 +381,7 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
 - `insert_llm_call(conn, record: CallRecord, conversation_id: int | None = None) -> int`: returns the new row's ID.
 - `invoke_with_record(model, messages, cfg, *, on_record: Callable[[CallRecord], None] | None = None)`: calls `on_record` once for every `CallRecord` it produces (a success, a retryable error, or `tool_use_failed`), before returning. An unclassified exception still propagates without a record, as before. If `on_record` itself raises, the error propagates: a call that wasn't logged must not look as if it was (D4 needs complete token counts). The M4 graph supplies `lambda r: insert_llm_call(conn, r, conversation_id)`. The wrapper never imports `support.db`.
 
-- [ ] **Step 1: Write failing tests.**
+- [x] **Step 1: Write failing tests.**
   - `test_on_record_called_for_success_and_retryable_error` (no database, with M1's fake model): one call per invoke, carrying the same record that's returned.
   - `test_on_record_error_propagates`
   - `test_wrapper_does_not_import_db`: in a fresh subprocess, importing `support.llm.wrapper` leaves `support.db` and `psycopg` out of `sys.modules`.
@@ -389,9 +389,9 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
   - `test_llm_call_error_class_check` (`db`): `'oops'` raises `CheckViolation`. Also, using the same constraint reader as `test_enums_match_check_constraints`, the `llm_calls.error_class` `CHECK` list equals `get_args(ErrorClass)` from the wrapper.
   - `test_log_has_no_fk_into_store` (`db`): a query on `information_schema.table_constraints` / `constraint_column_usage` finds no foreign key from `log` into `store` (D10 tightening 1).
   - `test_reset_keeps_log_rows` (`db`, in `test_reset.py`).
-- [ ] **Step 2: Run them. Expect failures.**
-- [ ] **Step 3: Implement.** The M1 runner (`evals/model_check/run_check.py`) is unchanged: `on_record` defaults to `None`, and all 139 existing tests must still pass.
-- [ ] **Step 4: Run all the checks.** Expected: they all pass, and CI passes with the Postgres service.
+- [x] **Step 2: Run them. Expect failures.**
+- [x] **Step 3: Implement.** The M1 runner (`evals/model_check/run_check.py`) is unchanged: `on_record` defaults to `None`, and all 139 existing tests must still pass.
+- [x] **Step 4: Run all the checks.** Expected: they all pass, and CI passes with the Postgres service.
 - [ ] **Step 5: Commit.** `git commit -m "feat(db): log schema; wrapper logs each call to log.llm_calls (D8)"`
 
 ### Task 7: Close M2

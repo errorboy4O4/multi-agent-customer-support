@@ -37,8 +37,8 @@ def require_test_database(url: str) -> str:
     return url
 
 
-# Without this, psycopg waits 130 s for a server that accepted the TCP connection but
-# never answers (Docker's port proxy while the engine is down). Fail fast instead.
+# Without this, psycopg keeps trying for up to 130 s: measured on Windows both for a
+# closed port (Postgres container stopped) and for a server that never answers.
 CONNECT_TIMEOUT_S = 5
 
 
