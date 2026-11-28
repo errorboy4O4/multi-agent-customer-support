@@ -263,7 +263,7 @@ I checked Muse's point that M2's seed data will use the store name, and it doesn
 - [x] **Step 2: Run them. Expect failures.**
 - [x] **Step 3: Implement** `domain.py` and `policy.py`. Each D2a rule gets a one-line comment citing it.
 - [x] **Step 4: Run all the checks.** Expected: they all pass.
-- [ ] **Step 5: Commit.** `git commit -m "feat(policy): pure D2a policy module with exact-paise coupon split"`
+- [x] **Step 5: Commit.** `git commit -m "feat(policy): pure D2a policy module with exact-paise coupon split"` (done as 74b5f87; pushed, CI passed)
 
 ### Task 4: The seed builder (D2a seed data)
 
@@ -317,7 +317,7 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
 | 1024 | delivered 4 days ago, UPI, 3 items, coupon | partial refund of 2 items, rounding case |
 | 1025 | delivered 20 days ago, COD | `window_expired` |
 
-- [ ] **Step 1: Write failing tests.**
+- [x] **Step 1: Write failing tests.**
   - `test_counts_and_status_mix`: exactly 40, 50 and 200, and the status counts above.
   - `test_every_status_and_payment_present`: all 7 statuses and all 3 payment methods appear.
   - `test_customer_fields_unique_and_fake`: names, phones, emails and addresses are unique. Every phone matches `^\+91 5\d{4} \d{5}$`, and every email ends in `@example.com`.
@@ -326,13 +326,13 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
   - `test_seeded_amounts_come_from_policy`: every seeded refund request's amount equals `decide_refund`'s amount for its items, computed as if no lock existed.
   - `test_no_store_name_in_seed`: no string field in the seed contains `saanjh`, ignoring case (the store-name note).
   - `test_rows_satisfy_schema_rules`: no item is in two non-rejected requests, there's at most one exchange per item, and `delivered_at` is set if and only if the status is delivered or returned. This mirrors Task 2's constraints, so a bad seed fails here first with a clear message.
-- [ ] **Step 2: Run them. Expect failures.**
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run them. Expect failures.**
+- [x] **Step 3: Implement.**
   - The filler uses only `random.Random(seed)`.
   - Every timestamp is derived from `now`.
   - Seeded refund requests, payouts and exchanges carry explicit `created_at` values (never `now()` from the database), so the table hashes in Task 5 stay identical.
-- [ ] **Step 4: Run all the checks.** Expected: they all pass.
-- [ ] **Step 5: The owner reviews** `scenarios.py`, plus a printed sample of 10 customers and 10 filler orders, before committing. (The owner checks the Hinglish naturalness later in M5; there's no customer-facing text here.)
+- [x] **Step 4: Run all the checks.** Expected: they all pass.
+- [x] **Step 5: The owner reviews** `scenarios.py`, plus a printed sample of 10 customers and 10 filler orders, before committing. (The owner checks the Hinglish naturalness later in M5; there's no customer-facing text here.) **Approved 28 Nov 2026**: scenarios.py and the sample; the extra Scenario fields (the order's own spec, `refund_items`, `exchange_to`); the coupon rules (FLAT100 ₹100 off at ₹499 of items, FLAT200 ₹200 off at ₹999, WELCOME10 10% rounded down to whole rupees), a new number set D2a never fixed, approved knowingly; and old prepaid RTO filler orders stay un-refunded (D2a sets no time limit on RTO refunds).
 - [ ] **Step 6: Commit.** `git commit -m "feat(seed): fixed-seed store builder with 25 named scenarios"`
 
 ### Task 5: Loading the seed and the reset script
@@ -340,6 +340,7 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
 **Files:**
 - Create: `backend/src/support/seed/load.py`, `backend/src/support/db/reset.py`
 - Test: `backend/tests/db/test_reset.py`
+- Modify (added 28 Nov 2026, owner approved): `backend/src/support/db/connection.py`, so that `connect()` passes a `connect_timeout` (5 s) and a stopped Postgres fails fast instead of hanging. Test: `test_connect_fails_fast_when_nothing_listens` in `backend/tests/db/test_connection.py` (connect to a closed local port; `psycopg.OperationalError` within 10 s).
 
 **Interfaces:**
 - Consumes: `build_seed`, `Seed`, `connect`, `database_url` and `describe_target`.
