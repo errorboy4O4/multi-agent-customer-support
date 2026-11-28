@@ -37,5 +37,10 @@ def require_test_database(url: str) -> str:
     return url
 
 
+# Without this, psycopg waits 130 s for a server that accepted the TCP connection but
+# never answers (Docker's port proxy while the engine is down). Fail fast instead.
+CONNECT_TIMEOUT_S = 5
+
+
 def connect(url: str) -> psycopg.Connection:
-    return psycopg.connect(url)
+    return psycopg.connect(url, connect_timeout=CONNECT_TIMEOUT_S)

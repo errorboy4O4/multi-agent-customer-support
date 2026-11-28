@@ -1,3 +1,7 @@
+import socket
+import time
+
+import psycopg
 import pytest
 
 from support.db import connection
@@ -17,6 +21,19 @@ def test_describe_target_hides_password() -> None:
     described = describe_target("postgresql://u:secret@h:5432/d_test")
     assert described == "u@h:5432/d_test"
     assert "secret" not in described
+
+
+def test_connect_fails_fast_when_server_never_answers() -> None:
+    # A socket that completes the TCP handshake and then says nothing: what a Docker port
+    # proxy does while the engine is down. Without connect_timeout, psycopg waits 130 s.
+    with socket.socket() as silent:
+        silent.bind(("127.0.0.1", 0))
+        silent.listen()
+        port = silent.getsockname()[1]
+        started = time.monotonic()
+        with pytest.raises(psycopg.OperationalError):
+            connection.connect(f"postgresql://u:p@127.0.0.1:{port}/x_test")
+        assert time.monotonic() - started < 10
 
 
 def test_guard_refuses_non_test_database() -> None:

@@ -333,7 +333,7 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
   - Seeded refund requests, payouts and exchanges carry explicit `created_at` values (never `now()` from the database), so the table hashes in Task 5 stay identical.
 - [x] **Step 4: Run all the checks.** Expected: they all pass.
 - [x] **Step 5: The owner reviews** `scenarios.py`, plus a printed sample of 10 customers and 10 filler orders, before committing. (The owner checks the Hinglish naturalness later in M5; there's no customer-facing text here.) **Approved 28 Nov 2026**: scenarios.py and the sample; the extra Scenario fields (the order's own spec, `refund_items`, `exchange_to`); the coupon rules (FLAT100 ₹100 off at ₹499 of items, FLAT200 ₹200 off at ₹999, WELCOME10 10% rounded down to whole rupees), a new number set D2a never fixed, approved knowingly; and old prepaid RTO filler orders stay un-refunded (D2a sets no time limit on RTO refunds).
-- [ ] **Step 6: Commit.** `git commit -m "feat(seed): fixed-seed store builder with 25 named scenarios"`
+- [x] **Step 6: Commit.** `git commit -m "feat(seed): fixed-seed store builder with 25 named scenarios"` (done as 1dc1cd3; pushed, CI passed)
 
 ### Task 5: Loading the seed and the reset script
 
@@ -351,15 +351,15 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
   - CLI: `uv run python -m support.db.reset` prints `resetting store on <describe_target(url)>`, then the row counts.
 - Also: `conftest.py`'s `fresh_db` now resets the store after the migrations. The Task 2 tests switch their base rows to scenario orders where that makes them shorter. Optional; leave them alone if it doesn't help.
 
-- [ ] **Step 1: Write failing tests** (marked `db`, using their own autocommit connection).
+- [x] **Step 1: Write failing tests** (marked `db`, using their own autocommit connection).
   - `test_reset_twice_identical_hashes`: reset, hash, reset, hash, and the two hash sets are equal (milestones M2 verify).
   - `test_reset_restarts_identity`: after a reset, insert a refund request; after a second reset, insert the same request; it gets the same `id` both times, and that `id` is the seeded maximum plus 1 (D10 note, spec §4 A6).
   - `test_reset_clears_runtime_rows`: rows added to `sessions`, `handoffs` and `refund_requests` after a reset are gone after the next one.
   - `test_reset_keeps_log_rows`: a row in `log.llm_calls` survives a reset (D10). This test is added in Task 6, once that table exists.
   - `test_db_counts_match_seed`: the row counts in the database equal the lengths of the `Seed` tuples.
-- [ ] **Step 2: Run them. Expect failures.**
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run all the checks**, then run the CLI once against `support_dev`. Expected: the tests pass, and the CLI prints the target without a password and the counts 50 / 40 / 200.
+- [x] **Step 2: Run them. Expect failures.**
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run all the checks**, then run the CLI once against `support_dev`. Expected: the tests pass, and the CLI prints the target without a password and the counts 50 / 40 / 200.
 - [ ] **Step 5: Commit.** `git commit -m "feat(db): seed loader and deterministic reset (RESTART IDENTITY)"`
 
 ### Task 6: The `log` schema, and the wrapper logging to `log.llm_calls` (D8, D10)
