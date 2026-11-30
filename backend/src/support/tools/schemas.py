@@ -2,15 +2,18 @@
 
 The customer always comes from the session, so no tool takes a customer_id (D3, D7).
 Every argument model refuses unknown fields, so an LLM-invented argument is a malformed
-call, never silently dropped. M1 uses these with stub bodies; M3 replaces the bodies
-only, keeping the schemas and descriptions the model check measured.
+call, never silently dropped. The M1 model check measured these schemas and descriptions,
+so they stay as they are. The tools themselves are in support.tools.impl, and run only
+through support.tools.dispatch.run_tool.
 """
 
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, ConfigDict
+
+if TYPE_CHECKING:
+    from langchain_core.tools import StructuredTool
 
 
 class HandoffReason(StrEnum):
@@ -99,16 +102,19 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
 }
 
 
-def _not_in_m1(**_: Any) -> Any:
-    # M1 never executes a tool: the check runner supplies canned results instead.
-    raise NotImplementedError("Tool bodies arrive in M3; the M1 check uses canned results.")
+def _schema_only(**_: Any) -> Any:
+    # These objects only carry schemas to bind_tools(); nothing executes them.
+    raise NotImplementedError("Schema only: call tools through support.tools.dispatch.run_tool")
 
 
-def as_langchain_tools() -> list[StructuredTool]:
+def as_langchain_tools() -> "list[StructuredTool]":
     """The six tools in the form bind_tools() takes, built from TOOL_SPECS."""
+    # Imported here, so run_tool can use TOOL_SPECS without loading LangChain (D6).
+    from langchain_core.tools import StructuredTool
+
     return [
         StructuredTool.from_function(
-            func=_not_in_m1,
+            func=_schema_only,
             name=name,
             description=TOOL_DESCRIPTIONS[name],
             args_schema=spec,

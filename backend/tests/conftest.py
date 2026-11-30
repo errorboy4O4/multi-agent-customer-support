@@ -64,3 +64,15 @@ def db(fresh_db: str) -> Iterator[psycopg.Connection]:
         reset_store(c)
         yield c
         reset_store(c)
+
+
+@pytest.fixture
+def db2(db: psycopg.Connection, fresh_db: str) -> Iterator[psycopg.Connection]:
+    """A second autocommit connection: it sees only what `db` has really committed.
+
+    It depends on `db`, so it closes before the reset on the way out, which needs every
+    lock on the store tables.
+    """
+    with connect(fresh_db) as c:
+        c.autocommit = True
+        yield c

@@ -1,0 +1,71 @@
+"""What every tool call runs with, and where its customer comes from (M3 plan, Task 1).
+
+The customer is always looked up from the session token on the server, never taken from
+an LLM argument or a request body (D3, D7, D11).
+"""
+
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal
+
+import psycopg
+
+# A tool takes the context, then its validated arguments by keyword, and returns a dict
+# that can be stored as JSON.
+ToolFn = Callable[..., dict[str, Any]]
+
+ToolErrorClass = Literal["not_found", "invalid_argument"]
+
+
+class SessionError(Exception):
+    """The session token is unknown, for example because a reset cleared it."""
+
+
+class ToolError(Exception):
+    """A failed call that counts towards two_failed (D14). run_tool turns it into a result.
+
+    A policy refusal is not a ToolError: it's a correct answer, returned as a result.
+    """
+
+    def __init__(self, error_class: ToolErrorClass) -> None:
+        super().__init__(error_class)
+        self.error_class: ToolErrorClass = error_class
+
+
+def _require_aware(now: datetime) -> None:
+    if now.utcoffset() is None:
+        raise ValueError("naive datetime: pass a timezone-aware datetime")
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    conn: psycopg.Connection
+    customer_id: int  # from customer_for_session, never from the model
+    conversation_id: int
+    turn: int
+    now: datetime  # the store clock: every store timestamp a tool writes (M3 decision 1)
+
+    def __post_init__(self) -> None:
+        _require_aware(self.now)
+
+
+def create_session(conn: psycopg.Connection, customer_id: int, now: datetime) -> str:
+    """Store a new random token for this customer and return it (D11 tightening 1)."""
+    _require_aware(now)
+    token = secrets.token_urlsafe(32)
+    conn.execute(
+        "INSERT INTO store.sessions (token, customer_id, created_at) VALUES (%s, %s, %s)",
+        (token, customer_id, now),
+    )
+    return token
+
+
+def customer_for_session(conn: psycopg.Connection, token: str) -> int:
+    row = conn.execute(
+        "SELECT customer_id FROM store.sessions WHERE token = %s", (token,)
+    ).fetchone()
+    if row is None:
+        raise SessionError("unknown session token")  # never the token itself: it's a secret
+    return int(row[0])

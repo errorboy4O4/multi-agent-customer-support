@@ -1,4 +1,5 @@
-"""The Python value lists and the SQL CHECK lists name the same values (M2 plan, Tasks 3, 6).
+"""The Python value lists and the SQL CHECK lists name the same values (M2 plan, Tasks 3, 6;
+M3 plan, Task 1).
 
 Both directions: a Python value the CHECK lacks would fail only at insert time, and a
 CHECK value Python lacks would be a status the code can't represent.
@@ -11,8 +12,10 @@ from typing import get_args
 import psycopg
 import pytest
 
+from support.db.conversations import Architecture
 from support.domain import Category, OrderStatus, PaymentMethod, RefundMethod
 from support.llm.wrapper import ErrorClass
+from support.tools.dispatch import LoggedErrorClass
 from support.tools.schemas import HandoffReason
 
 pytestmark = pytest.mark.db
@@ -30,6 +33,8 @@ CHECKS: dict[tuple[str, str], set[str]] = {
     ("store", "products_category_check"): _values(Category),
     ("store", "handoffs_reason_check"): _values(HandoffReason),
     ("log", "llm_calls_error_class_check"): set(get_args(ErrorClass)),
+    ("log", "tool_calls_error_class_check"): set(get_args(LoggedErrorClass)),
+    ("log", "conversations_architecture_check"): set(get_args(Architecture)),
 }
 
 

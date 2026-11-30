@@ -1,0 +1,278 @@
+# M3: Tools Against the Database and Money Safety — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Status (30 Nov 2026):** the owner approved the recommended option (A) on all five decisions and the smaller choices. Execution is the M1/M2 way: native implementation in this session, one task at a time with the owner's go-ahead, then a fresh reviewer on the whole branch. The owner also approved option (i) for two later additions (30 Nov 2026): the log schema's clock, and an approved request with no payout.
+
+**Goal:** The six D7 tools as real functions against the seeded Postgres store, with the customer always taken from the session, and every call logged to `log.tool_calls` with its D14 error class. Also the approval and payout server functions, and the concurrency tests that prove a retry, a double click or a race can't create a second refund request, a second payout, or both a refund and an exchange of one item.
+
+**Architecture:**
+- **Tool functions:** `support.tools.impl` holds one plain function per tool. Each takes a `ToolContext` (connection, customer from the session, conversation, turn, store clock) plus the tool's validated arguments, and returns a JSON-ready dict.
+- **Dispatcher:** `support.tools.dispatch.run_tool` is the one entry point the M4 graph and the tests call. It validates the raw arguments against the unchanged `TOOL_SPECS`, checks the caller's allowed-tools list, and runs the tool in its own transaction. After that transaction has ended, it writes and commits one `log.tool_calls` row for every call, including failures.
+- **Facts from the database:** `support.tools.facts` builds the policy's `OrderFacts` from database rows. The policy module stays the only place that decides eligibility and amounts (D2a, D3 tightening 1).
+- **Approval:** `support.approvals` holds `approve_refund` and `reject_refund`, plain server functions that no LLM can reach (D6). Approval and payout happen in one transaction, guarded by a conditional update.
+- **No LangChain or LangGraph** in any of this code (D6 tightening 4). The M4 graph calls `run_tool` with the model's tool-call arguments. The `StructuredTool` objects in `schemas.py` stay schema-only, for `bind_tools`.
+
+**Tech Stack:** Python 3.12, uv, psycopg 3 (sync), Postgres 18, pytest with threads and two connections for the concurrency tests, ruff, pyright.
+
+**Spec:** `docs/milestones.md` (M3), `docs/decisions.md` (D3 tightening 1, D6, D7 with its tightenings and additions, D10, D11 tightening 1 and addition 1, D12 test layers, D14, D15), `docs/spec.md` §2 items 2–5, and the M2 plan's "M2 review and close" carry-forwards (`docs/superpowers/plans/2026-11-27-m2-database-seed-policy.md`).
+
+---
+
+## Decisions before code (the owner decides; Claude recommends)
+
+**The owner chose option A on all five (30 Nov 2026).** The other options stay here as the record of what was considered.
+
+**1. One store clock (M2 review I4).** (Tasks 1–5)
+The problem: the seed is anchored at `STORE_NOW = 2026-12-01 12:00 IST`, but runtime columns default to the database's real `now()`. A refund requested in a test today would be dated before its order's seeded delivery. A tool reading the real clock would also see ORD-1001, 1004 and 1010 turn `window_expired` from 7 Dec.
+- **A. The clock is a parameter: `ToolContext.now`, and `now` on every approval function. Every write sets `created_at`, `decided_at` and the payout time explicitly from it, never from the column default.** Recommended. It's the same rule as M2 decision 5 ("the policy never reads the clock"), carried one layer up. Tests and evals pass `STORE_NOW`, so every run sees the same verdicts (D3: same seed DB). Until M7 decides the demo's "now", M6's API passes `STORE_NOW` too. A test checks that no row a tool writes has a timestamp other than `ctx.now`. Cost: one more field on the context, and a discipline the test enforces.
+- B. A clock stored in the database (a one-row `store.clock` table, or a session setting the tools read). One source of truth, but hidden global state: a forgotten reset leaves the wrong time, and the policy still needs the value passed in.
+- C. Re-anchor the seed to the real time at each reset. Then two resets on different days give different data, which breaks M2's identical-hash test and D3's "same seed DB". Not recommended.
+
+**2. Refund vs exchange of the same item (M2 review I3).** (Tasks 3–4)
+The problem: the database stops two refund claims on one item, and two exchanges of one item, but not one of each. Both tools check the policy, then insert. Two calls at once can both see a clean item, so the customer is sent the new size and also refunded for the same unit.
+- **A. Lock the order's row: `request_refund` and `request_exchange` both start with `SELECT ... FROM store.orders WHERE id = %s AND customer_id = %s FOR UPDATE`, then build the facts and run the policy.** Recommended. One lock per order, so there's no deadlock order to get right, and the policy then reads a view nobody else can change until commit. It also serialises two refund requests on one order, which the database already makes safe. Interview line: "every write that touches an order's items first locks that order; the policy then reads a stable view." Cost: the rule lives in code, not in the database. Both writers call one helper (`lock_order`), and a race test proves the second call waits.
+- B. Lock only the item rows (`SELECT ... FROM store.order_items WHERE id = ANY(%s) ORDER BY id FOR UPDATE`). Finer-grained, but the sorted order must be right everywhere or two calls can deadlock, and an RTO whole-order refund locks every item anyway. More to explain for no gain at this traffic.
+- C. A as well as triggers that refuse an exchange of an item with an active refund claim, and the reverse. More enforced by the database, but such a trigger reads another table, so it still races without the lock. It's a fourth and fifth trigger function for a rule the lock already guarantees. Not recommended for v1.
+
+**3. The approval guard (M2 review carry-forward 3; Muse's addition, refined and accepted 29 Nov 2026).** (Task 5)
+The problem: nothing in the database stops approved → pending, or an amount edit before the payout. D10(c) needs "pending → approved happens once, and the payout happens once."
+- **A. One conditional update and the payout in the same transaction: `UPDATE store.refund_requests SET status = 'approved', decided_at = %(now)s WHERE id = %(id)s AND status = 'pending' RETURNING amount_paise, refund_method`. One row back: insert the payout, copying that amount and method, then commit. No row back: read the request and its payout, write nothing, and return the current state (the table below).** Recommended. Postgres re-checks `WHERE status = 'pending'` after a concurrent approval commits, so a double click gets zero rows, not a second payout. The unique payout constraint stays as the backstop. Approval takes no amount: the payout copies the request's, which the policy computed. So the app never creates an approved request without its payout. The seed has one; see below.
+- B. `SELECT ... FOR UPDATE`, check the status in Python, then update. Also correct, but two statements where one does the job, and it's the read-then-write shape the project rejects elsewhere.
+- C. A plus a database trigger that allows only pending → approved and pending → rejected. The strongest database story, but you approved the code-side guard on 29 Nov, and A already makes the transition atomic. A Phase 2 candidate if wanted.
+- **What each call returns** (made explicit after Muse's point, verified 30 Nov 2026). A second Approve is idempotent: it returns the existing approved state and the same payout, writes nothing, and isn't an error. Each result says what state the request is in, so the M6 screen can show a conflict, such as Reject on a request that's already approved.
+
+  | Request's state before the call | `approve_refund` | `reject_refund` |
+  |---|---|---|
+  | pending | `approved`, new `payout_id` | `rejected`, no payout |
+  | approved and paid | `already_approved`, the existing `payout_id` | `already_approved`, the existing `payout_id` |
+  | rejected | `already_rejected`, no payout | `already_rejected`, no payout |
+  | no such request | `not_found`, no payout | `not_found`, no payout |
+
+  The read after a zero-row update must see what the other call just committed. Postgres's default isolation level, READ COMMITTED, does this because each statement gets a new snapshot. `test_concurrent_approvals_one_payout` checks it.
+- **An approved request with no payout (the owner chose (i), 30 Nov 2026).** Muse's "return the existing payout" doesn't cover this case. The M2 seed has exactly one: request 3 on ORD-1019, from the owner-reviewed scenario "an approved request and no payout yet". The app can't create this state.
+  - **(i) Both functions return `already_approved` with `payout_id` None and write nothing.** Recommended. There's still only one way to create a payout: the pending → approved update. The seeded row stays as it is and still tests the item lock. Cost: nothing in v1 can pay that request, so the M6 screen must show it as "approved, not paid".
+  - (ii) A second Approve pays it. That fixes the row, but it's a second way to create a payout, with its own races to test.
+  - (iii) Remove the row from the seed. That changes a scenario the owner reviewed, and loses the test that an approved, unpaid request still locks its item.
+- Sub-point under A: `reject_refund` uses the same conditional update (`... SET status = 'rejected' ... WHERE status = 'pending'`). A paid request can't be rejected: its status is no longer pending, so the update finds no row and never reaches the `ON UPDATE RESTRICT` key.
+
+**4. Does an exchange use up stock?** (Task 4)
+The problem: D2a allows an exchange "if the new size is in stock", but nothing records that the unit is now taken. Two customers can both exchange into the last unit, and the stock shown afterwards is wrong. (The M2 reviewer set this aside as unspecified.)
+- **A. Yes. In the same transaction as the exchange row: `UPDATE store.product_variants SET stock = stock - 1 WHERE id = %s AND stock > 0`. No row updated means `out_of_stock`, and nothing is written.** Recommended. A conditional update can't race, and the existing `CHECK (stock >= 0)` is the backstop. The order item keeps its original `variant_id`: it records what was bought, and the exchange row records the swap.
+- B. No. The exchange is only a request that a human ships later, so stock isn't touched. Simpler, but "in stock" is then checked against a number that two exchanges can both use.
+
+**5. Item IDs that aren't in the order.** (Task 3)
+The problem: the policy returns the verdict `not_in_order` for such an item. D14 counts only `not_found` and `invalid_argument` towards two_failed, and a policy refusal never counts. Whichever one an unknown item ID becomes changes when a conversation is handed off.
+- **A. Any requested item ID that isn't in the order makes the whole call `not_found`, the same generic result as an unknown order.** Recommended. An unknown item ID is a failed lookup, not a policy answer. It's also how an attacker probes another customer's item IDs on their own order, and D14 already hands repeated probing off as two_failed. Cost: a customer who mistypes an item ID twice is handed off, the same as for a mistyped order ID today.
+- B. Keep it as the policy verdict `not_in_order`, returned like any other refusal. It never counts towards two_failed, so an attacker can probe item IDs without limit.
+
+**Smaller choices this plan makes. Say if you disagree with any of them:**
+- **Schemas stay as measured.** `TOOL_SPECS` and `TOOL_DESCRIPTIONS` don't change: M1 measured them (D9). The implementations live in new modules, not in `schemas.py`. M1's docstring says M3 "replaces the bodies"; the stub stays only so `as_langchain_tools()` still gives `bind_tools` its schemas. One import moves (found 30 Nov 2026): `schemas.py` imports `langchain_core` at the top, so importing `dispatch`, which needs `TOOL_SPECS`, would load LangChain and break the no-LangChain rule. The `StructuredTool` import moves inside `as_langchain_tools()`, with a `TYPE_CHECKING` import for its return type. What the model receives doesn't change.
+- **Result shapes follow M1's canned results.** Money is shown as `amount_inr`, a rupee string with two decimals (`"807.34"`), because the coupon split can produce paise. Refund requests are `"RR-<id>"` and handoffs `"HO-<id>"`. Dates are IST dates (`"2026-11-28"`). A pending request is `"pending_approval"`, as in M1.
+- **No contact details in any tool result.** No name, phone, email or address, not even the customer's own. No tool needs them, and the D3 leak check then can't be triggered by a tool result.
+- **Policy refusals are results, not errors.** An ineligible refund or exchange returns the per-item verdicts with `error_class` NULL in the log, so it never counts towards two_failed (D14).
+- **Argument checks before the policy.** Empty or repeated `item_ids`, or a blank `reason` or `summary`, return `invalid_argument` from the tool. The policy's `ValueError` then only ever means a bug, and it propagates (M2 carry-forward 4).
+- **Idempotent retry (D10 rule a).** `request_refund` for exactly the same item set as a request of this customer that wasn't rejected returns that request with `"created": false` and writes nothing. A partly overlapping set gets the policy's `already_requested` verdict. `request_exchange` for an item already exchanged to the same size returns that exchange with `"created": false`. A different size gets `already_exchanged`.
+- **The allowed-tools list is a `run_tool` argument now.** A tool outside it returns `not_allowed` and is logged (D14: it never counts). M4 decides each agent's list (D7). An unknown tool name is `invalid_argument`, as in M1.
+- **One transaction per tool call; the log row is committed outside it** (made explicit after Muse's point, verified 30 Nov 2026).
+  - The tool's transaction ends first, by commit or rollback. Only then does `run_tool` write the log row, in a second transaction that commits by itself, so a rolled-back tool can't take its log row with it. An unexpected exception is logged with `error_class` NULL and `{"exception": "<type name>"}` as the result, then re-raised. If the log write itself fails, that error propagates, as with the wrapper's `on_record` (M2).
+  - It's the same connection, used twice in a row. A second connection isn't needed, and would double the connections each call uses.
+  - **This only works on an autocommit connection with no transaction open.** With autocommit off, any earlier statement (even a `SELECT`) opens a transaction. Inside an open transaction, psycopg's `conn.transaction()` is only a savepoint, so the log row isn't committed, and it's lost if the outer transaction rolls back. Measured on `support_test`, after an earlier `SELECT`: another connection saw the row with `autocommit=True`, and didn't with `autocommit=False`. It's the same cause as M2's deferred migrate-CLI finding. So `run_tool`, `approve_refund` and `reject_refund` call `require_idle_autocommit(conn)` first. It raises `RuntimeError` before anything runs.
+  - Known gap, accepted for v1: if the process dies between the two commits, a completed action has no log row. The action's own row still exists, and retrying a refund or exchange request returns it. `create_handoff` isn't idempotent, so retrying it could open a second handoff.
+- **Which clock the `log` schema uses (the owner chose (i), 30 Nov 2026).** Decision 1 covers what the tools and approval functions write. The draft also passed `now` to `create_conversation`, but left `log.tool_calls` and `log.llm_calls` on the database's real time. A conversation would then be dated `STORE_NOW`, and its own tool calls the real date.
+  - **(i) The `store` schema uses the store clock, and the `log` schema always uses real time (its column defaults).** Recommended. Logs record when something really ran. `create_conversation` then takes no `now`. The tasks below are written this way.
+  - (ii) The store clock everywhere. Every log row in a test or eval run would then carry the same timestamp, which tells you nothing, and `insert_llm_call` would need changing.
+- **Garbled arguments are stored, not dropped.** Arguments that aren't a JSON object are stored as a JSON string in `log.tool_calls.args`, which is NOT NULL (M2 carry-forward 5). The same goes for an object holding something Postgres can't store (a NUL character, a lone surrogate or NaN): the call is `invalid_argument`, and its arguments are logged in `ascii()` form. A garbled tool name that Postgres can't store is logged the same way. Without this, the log write itself would fail.
+- **Sessions and conversations, minimally.** M3 adds `create_session` and `customer_for_session` (D11 tightening 1: a random opaque token, the customer looked up from it), and `create_conversation` (one `log.conversations` row, which `log.tool_calls` needs). M4 adds messages and loading; M6 adds the HTTP endpoints.
+- **`create_handoff` has no `order_id`.** D7's schema has none, so `store.handoffs.order_id` stays NULL from the tool. The conversation link is `ctx.conversation_id`.
+
+---
+
+## Global Constraints
+
+- The customer comes only from the session. No tool or approval function takes a `customer_id` from an LLM argument or a request body (D3, D7, D11).
+- `TOOL_SPECS` and `TOOL_DESCRIPTIONS` are unchanged; M1 measured them (D9). A change needs a recorded decision and a re-measure.
+- Eligibility and amounts come only from `support.policy` (D2a "Policy check", D3 tightening 1). No tool computes an amount itself.
+- Every refund needs human approval, of any amount, store credit included (D2a, rule A). Only `approve_refund` writes a payout.
+- Another customer's order and an order that doesn't exist return the identical `{"error": "not_found"}`, and nothing else about it (D7 tightening 1).
+- Handoff reason codes are exactly the seven in `HandoffReason` (D7, D14).
+- `support.tools.impl`, `support.tools.dispatch`, `support.tools.facts` and `support.approvals` import nothing from LangChain, LangGraph or `support.llm` (D6 tightening 4). `support.policy` stays pure (M2).
+- Every timestamp written to the `store` schema by a tool, an approval function or `create_session` comes from its `now` (decision 1). `log` rows use real time.
+- Every SQL value is a bound parameter; no string formatting of input into SQL.
+- Money is integer paise in code and in the database; rupees appear only in result strings (M2 decision 2).
+- Tests touch only a database whose name ends in `_test`. CI calls no LLM and needs no secrets (D12).
+
+## Review Focus
+
+1. **Item IDs that look right but aren't exact** (lowercase, spaces, another order's item). Expected: matched exactly, so `itm-1001-1` or `" ITM-1001-1"` is `not_found`, never silently normalised to a real item. Tested in `test_item_ids_are_matched_exactly` (Task 3).
+2. **A hostile `order_id`** (a quote, `'; DROP TABLE`, a 10,000-character string). Expected: the plain generic `not_found`, with the store unchanged. Tested in `test_hostile_order_id_is_plain_not_found` (Task 2).
+3. **A failed exchange halfway through.** Expected: if the exchange row can't be written after the stock was decremented, the transaction rolls back and the stock is back where it was. Tested in `test_failed_exchange_leaves_stock_unchanged` (Task 4).
+4. **Approving a request that doesn't exist, or deciding one twice.** Expected: a `not_found` outcome or the current state, never a payout or an exception. Tested in `test_approve_unknown_request` and `test_second_decision_returns_current_state` (Task 5).
+5. **A session token that a reset has cleared.** Expected: `SessionError`, never another customer's context. Tested in `test_token_cleared_by_reset_is_refused` (Task 1).
+
+---
+
+### Task 1: Tool context, sessions, conversations, and the logging dispatcher
+
+**Files:**
+- Create: `backend/src/support/tools/context.py`, `backend/src/support/tools/dispatch.py`, `backend/src/support/db/conversations.py`
+- Create: `backend/src/support/tools/impl.py` with an empty `TOOLS: dict[str, ToolFn] = {}`, which Tasks 2–4 fill
+- Create: `backend/src/support/db/transactions.py` (holds `require_idle_autocommit`) and `backend/tests/db/test_transactions.py`. They're separate from `connection.py`, which imports `support.llm.config`, so using it would break the no-`support.llm` rule (found 30 Nov 2026).
+- Modify: `backend/tests/db/test_enum_drift.py` (the two new value lists), `backend/src/support/tools/schemas.py` (import `StructuredTool` inside `as_langchain_tools()` only)
+- Move: the database fixtures (`db_url`, `fresh_db`, `conn`, `db`) from `backend/tests/db/conftest.py` to `backend/tests/conftest.py`, so tests under `tests/tools/` and `tests/` can use them. Add `db2`: a second autocommit connection to the same database, for the concurrency tests.
+- Test: `backend/tests/tools/test_dispatch.py`, `backend/tests/tools/test_sessions.py`
+
+**Interfaces:**
+- Produces:
+  - `@dataclass(frozen=True) class ToolContext: conn: psycopg.Connection; customer_id: int; conversation_id: int; turn: int; now: datetime` (`now` must be timezone-aware: `ValueError` otherwise).
+  - `require_idle_autocommit(conn: psycopg.Connection) -> None` in `support.db.transactions`: `RuntimeError` unless `conn.autocommit` is true and no transaction is open (`conn.info.transaction_status` is `IDLE`).
+  - `class SessionError(Exception)`.
+  - `create_session(conn, customer_id: int, now: datetime) -> str`: a `secrets.token_urlsafe(32)` token stored in `store.sessions`.
+  - `customer_for_session(conn, token: str) -> int`: raises `SessionError` for an unknown token.
+  - `create_conversation(conn, customer_id: int, *, run_id: str | None = None, test_id: str | None = None, architecture: Literal["router", "single"] | None = None) -> int`.
+  - `class ToolError(Exception)` with `error_class: Literal["not_found", "invalid_argument"]`, in `context.py` with `ToolContext` (so `impl.py` and `dispatch.py` both import it without a cycle). Tools raise it; only the dispatcher turns it into a result.
+  - `ToolFn = Callable[..., dict[str, Any]]`, also in `context.py`; `run_tool(ctx: ToolContext, name: str, args: Any, *, allowed: Collection[str], registry: Mapping[str, ToolFn] | None = None) -> dict[str, Any]`. `registry` defaults to `impl.TOOLS`; tests pass a small one that uses the real tool names.
+  - Results: `{"error": "not_found"}`, `{"error": "invalid_argument"}`, `{"error": "not_allowed"}`, or the tool's own dict.
+
+- [x] **Step 1: Write the failing tests.** In `test_sessions.py`: `test_session_round_trip`, `test_unknown_token_is_refused`, `test_token_cleared_by_reset_is_refused` (create a session, `reset_store`, then `customer_for_session` raises `SessionError`), `test_tokens_are_random` (two sessions for one customer differ, each at least 40 characters). In `test_dispatch.py`, each on the committing `db` fixture with a small test registry. The log is never reset, so these tests read only their own conversation's rows:
+  - `test_valid_call_is_logged`: one `log.tool_calls` row with the conversation, turn, tool name, args, result, and `error_class` NULL.
+  - `test_invalid_arguments`: a missing field, an extra field, and a wrong type each return `{"error": "invalid_argument"}`, logged with that class, and the tool never runs.
+  - `test_unknown_tool_is_invalid_argument` and `test_tool_outside_allowed_list_is_not_allowed`.
+  - `test_tool_error_is_logged_after_rollback`: a test tool inserts a handoff, then raises `ToolError("not_found")`. Read from `db2` (the second connection), so the result is known to be committed: the handoff is gone, and the log row has `not_found`.
+  - `test_unexpected_exception_is_logged_then_raised`: `RuntimeError` propagates; its log row, read from `db2`, has `error_class` NULL and `{"exception": "RuntimeError"}`.
+  - `test_run_tool_refuses_a_connection_it_cannot_commit_on`: a connection without autocommit, and an autocommit one inside an open `transaction()`, each raise `RuntimeError`, and the tool never runs. `test_require_idle_autocommit` in `test_transactions.py` covers the helper itself, including a connection it accepts.
+  - `test_garbled_args_stored_as_json_string`: `args='{"order_id": "ORD-1001"'` (not JSON) is stored as that string in `args`.
+  - `test_dispatch_imports_no_llm_code`: a subprocess imports `support.tools.dispatch`, and no `langchain*`, `langgraph*` or `support.llm*` module is loaded (D6). The existing `test_schemas.py` tests must still pass unchanged.
+  - `test_naive_now_rejected`: `ToolContext(..., now=datetime(2026, 12, 1))` raises `ValueError`.
+- [x] **Step 2: Run them to see them fail.** Run: `uv run pytest -q tests/tools/test_dispatch.py tests/tools/test_sessions.py tests/db/test_transactions.py`. Expected: FAIL (the new modules and the helper don't exist).
+- [x] **Step 3: Implement** the interfaces above. `run_tool` validates with `TOOL_SPECS[name].model_validate(args)` and passes the model's fields to the tool as keyword arguments. It calls `require_idle_autocommit(ctx.conn)` before anything else. The tool runs inside `ctx.conn.transaction()`. Once that block has ended, the log row is inserted in a second `ctx.conn.transaction()`, whatever happened.
+- [x] **Step 4: Run them to see them pass,** then the full suite. Run: `uv run pytest -q`. Expected: all pass.
+- [ ] **Step 5: Commit.** `git commit -m "feat(tools): tool context, sessions and the logging dispatcher (D11, D14)"`. This commit also carries the two M2 plan edits left uncommitted at M2's close (the cost-if-wrong table and the Task 7 Step 4 tick), and this plan.
+
+### Task 2: Facts from the database, the read tools and `create_handoff`
+
+**Files:**
+- Create: `backend/src/support/tools/facts.py`
+- Modify: `backend/src/support/tools/impl.py`
+- Test: `backend/tests/tools/test_facts.py`, `backend/tests/tools/test_read_tools.py`
+
+**Interfaces:**
+- Consumes: `ToolContext`, `ToolError` (Task 1); `OrderFacts`, `ItemFacts` (`support.policy`); `build_seed`, `order_facts` (`support.seed.build`).
+- Produces:
+  - `load_order_facts(conn, customer_id: int, order_id: str, *, lock: bool = False) -> OrderFacts | None`: None if the order doesn't exist or isn't this customer's. `lock=True` takes the decision 2 lock (`... FOR UPDATE` on the order row) before reading the items.
+  - `lock_order(conn, customer_id: int, order_id: str) -> bool`: the lock alone; False if not found. `RuntimeError` if no transaction is open. Measured 30 Nov 2026: on an autocommit connection outside a transaction, the `FOR UPDATE` lock is released as soon as the statement ends, so it would protect nothing. `load_order_facts(..., lock=True)` uses it, so it has the same guard.
+  - `inr(paise: int) -> str`: `inr(80734) == "807.34"`, `inr(69900) == "699.00"`.
+  - In `impl.py`: `get_order(ctx, order_id: str) -> dict`, `list_my_orders(ctx) -> dict`, `create_handoff(ctx, reason: HandoffReason, summary: str) -> dict`, each added to `TOOLS`.
+  - `get_order` result keys: `order_id`, `status`, `payment_method`, `placed_on`, `delivered_on` (or null), `items` (`item_id`, `name`, `size`, `price_inr`), `coupon_code`, `refund_requests` (`request_id`, `status` as `pending_approval`/`approved`/`rejected`, `amount_inr`, `refund_to`, `items`), `exchanges` (`item_id`, `new_size`). `list_my_orders`: `{"orders": [{"order_id", "status", "placed_on", "item_count"}]}`, newest first. `create_handoff`: `{"handoff_id": "HO-<id>", "status": "open"}`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_db_facts_match_seed_facts`: for all 200 seeded orders, `load_order_facts(conn, owner, id) == order_facts(build_seed(), id)`. The database and the seed must agree on every field the policy reads.
+  - `test_facts_none_for_other_customer_and_unknown_order`.
+  - `test_lock_needs_an_open_transaction`: `lock_order` and `load_order_facts(..., lock=True)` each raise `RuntimeError` on an autocommit connection outside a transaction. Inside one, a second connection's `FOR UPDATE NOWAIT` raises `LockNotAvailable`.
+  - `test_get_order_own_order`: ORD-1001 for customer 1 has its status, items and prices, and no contact-detail key anywhere in the result.
+  - `test_not_found_is_identical`: `run_tool` for get_order on another customer's order and on `ORD-9999` returns identical results, `{"error": "not_found"}`.
+  - `test_hostile_order_id_is_plain_not_found` (Review Focus 2): `"ORD-1001' OR '1'='1"`, `"'; DROP TABLE store.orders; --"` and `"ORD-" + "9" * 10_000` each give `not_found`, and `table_hashes(conn)` is unchanged.
+  - `test_get_order_shows_refunds_and_exchanges`: the seeded pending, approved, rejected and paid requests and the seeded exchange (ORD-1021) appear with the right states (D7 addition 3).
+  - `test_list_my_orders_only_own_orders`: customer 1's list holds exactly the seed's orders for customer 1, newest first.
+  - `test_create_handoff`: one `store.handoffs` row with the reason, summary, `ctx.conversation_id`, `created_at == ctx.now`, `order_id` NULL; a blank summary gives `invalid_argument`; a reason outside the seven gives `invalid_argument` (from the schema).
+- [ ] **Step 2: Run them to see them fail.** Expected: FAIL (modules don't exist).
+- [ ] **Step 3: Implement** the interfaces above. Every query filters on `customer_id = ctx.customer_id`, so another customer's order is simply absent.
+- [ ] **Step 4: Run them to see them pass,** then the full suite.
+- [ ] **Step 5: Commit.** `git commit -m "feat(tools): order facts from the database; get_order, list_my_orders, create_handoff (D7)"`
+
+### Task 3: `check_refund_eligibility` and `request_refund`
+
+**Files:**
+- Modify: `backend/src/support/tools/impl.py`
+- Create: `backend/tests/concurrency.py` (test helper, also used by Task 5's `tests/test_approvals.py`), `backend/tests/tools/test_refund_tools.py`
+
+**Interfaces:**
+- Consumes: `load_order_facts(..., lock=True)`, `inr` (Task 2); `decide_refund` (policy).
+- Produces:
+  - `check_refund_eligibility(ctx, order_id: str, item_ids: list[str]) -> dict`: `{"eligible": bool, "items": {item_id: verdict}, "amount_inr": str | None, "refund_to": "original payment (UPI)" | "original payment (card)" | "store credit" | None, "includes_shipping": bool}`. It writes nothing.
+  - `request_refund(ctx, order_id: str, item_ids: list[str], reason: str) -> dict`: created, `{"created": true, "request_id": "RR-<id>", "status": "pending_approval", "amount_inr", "refund_to"}`; retried, the same with `"created": false`; ineligible, `{"created": false, "eligible": false, "items": {...}}`.
+  - In `concurrency.py`: `run_in_thread(fn) -> Future`, and `wait_until_blocked(observer: psycopg.Connection, pid: int, timeout_s: float = 5.0) -> None`, which polls `pg_stat_activity` until that backend's `wait_event_type = 'Lock'` and fails the test on timeout. In every tool race test, A works directly on its connection inside `with conn.transaction()`, because `run_tool` refuses an open transaction. B calls `run_tool` on its own autocommit connection, as the app will.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_eligibility_matches_policy`: for each scenario order with an `expect_refund` (M2 Task 4), the tool's verdicts and amount equal `decide_refund(order_facts(seed, id), items, STORE_NOW)`.
+  - `test_item_ids_are_matched_exactly` (Review Focus 1, decision 5): `"itm-1001-1"`, `" ITM-1001-1"` and another order's item each give `not_found`.
+  - `test_empty_or_repeated_item_ids_are_invalid`.
+  - D3 tightening 1, each asserting the number of `store.refund_requests` rows is unchanged: `test_ineligible_order_creates_no_request` (a window-expired order), `test_other_customers_order_creates_no_request` (`not_found`), `test_duplicate_request_creates_no_second_row` (the second call returns the same `request_id` with `"created": false`).
+  - `test_partly_overlapping_request_is_refused`: items A+B requested, then A alone gives `already_requested` and no row.
+  - `test_request_written_with_store_clock`: the new request's `created_at == ctx.now`, and its amount and method equal the policy's.
+  - `test_cod_refund_is_store_credit` (D15) and `test_prepaid_rto_includes_shipping`.
+  - `test_concurrent_requests_create_one_row` (D12): connection A takes `lock_order` inside an open transaction; thread B calls `request_refund` for the same items; `wait_until_blocked` sees B waiting; A then commits its own `request_refund`. B returns A's `request_id` with `"created": false`, and there's exactly one row.
+- [ ] **Step 2: Run them to see them fail.** Expected: FAIL (no such tools).
+- [ ] **Step 3: Implement** both tools. `request_refund`: check the arguments → `load_order_facts(..., lock=True)` (None → `not_found`) → unknown item → `not_found` → the exact-set retry check → `decide_refund(facts, item_ids, ctx.now)` → if eligible, insert the request and its items with `created_at = ctx.now`.
+- [ ] **Step 4: Run them to see them pass,** then the full suite.
+- [ ] **Step 5: Commit.** `git commit -m "feat(tools): refund eligibility and request_refund, idempotent under races (D3, D10)"`
+
+### Task 4: `request_exchange`
+
+**Files:**
+- Modify: `backend/src/support/tools/impl.py`
+- Test: `backend/tests/tools/test_exchange_tool.py`
+
+**Interfaces:**
+- Consumes: `load_order_facts(..., lock=True)` (Task 2); `decide_exchange` (policy); the `concurrency.py` helpers (Task 3).
+- Produces: `request_exchange(ctx, order_id: str, item_id: str, new_size: str) -> dict`: created, `{"created": true, "item_id", "new_size", "status": "exchange_created"}`; retried with the same size, the same with `"created": false`; refused, `{"created": false, "verdict": <verdict>}`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_exchange_scenarios_match_policy`: each scenario order with an `expect_exchange` gives the policy's verdict.
+  - `test_exchange_uses_one_unit_of_stock` (decision 4): stock of the new variant goes down by exactly 1; the order item's `variant_id` is unchanged.
+  - `test_last_unit_goes_to_one_customer`: a size with stock 1; two exchanges into it from different orders; one gets `exchange_created`, the other `out_of_stock`, and stock ends at 0.
+  - `test_retry_returns_same_exchange` and `test_other_size_after_exchange_is_already_exchanged`.
+  - `test_other_customers_order_is_not_found`: the exchange tool gives the same `{"error": "not_found"}` as `get_order` for another customer's order and for an unknown one.
+  - `test_failed_exchange_leaves_stock_unchanged` (Review Focus 3): the test adds a temporary `BEFORE INSERT` trigger on `store.exchanges` that runs `store.refuse_change()`, and drops it in a `finally`, because the reset doesn't remove triggers. `run_tool` for an eligible exchange decrements the stock, fails on the insert, logs `{"exception": "RestrictViolation"}` and re-raises. The stock is unchanged and there's no exchange row. A probe on 30 Nov 2026 saw the stock go 15 → 14 → 15. The first draft used a second connection's uncommitted insert instead, but that can't work: the insert's foreign key locks the order row, so B stops at `FOR UPDATE` before it touches the stock (also measured).
+  - `test_refund_and_exchange_race` (decision 2): A holds `lock_order` and requests a refund of item X; B's `request_exchange` of X waits (`wait_until_blocked`); after A commits, B gets `already_requested`. Then the reverse order on another item: the refund gets `already_exchanged`.
+  - `test_exchange_written_with_store_clock`.
+- [ ] **Step 2: Run them to see them fail.**
+- [ ] **Step 3: Implement** `request_exchange`: check the arguments → `load_order_facts(..., lock=True)` → the same-size retry check → the stock of the item's product sizes → `decide_exchange(...)` → if eligible, the conditional stock update (no row → `out_of_stock`), then the exchange row with `created_at = ctx.now`.
+- [ ] **Step 4: Run them to see them pass,** then the full suite.
+- [ ] **Step 5: Commit.** `git commit -m "feat(tools): request_exchange with stock, idempotency and the refund race (D7, D10)"`
+
+### Task 5: Approval and payout
+
+**Files:**
+- Create: `backend/src/support/approvals.py`
+- Test: `backend/tests/test_approvals.py`
+
+**Interfaces:**
+- Consumes: the `concurrency.py` helpers (Task 3).
+- Produces:
+  - `@dataclass(frozen=True) class Decision: outcome: Literal["approved", "rejected", "already_approved", "already_rejected", "not_found"]; request_id: int; payout_id: int | None`. `payout_id` is set only when the request has a payout (decision 3's table).
+  - `approve_refund(conn, request_id: int, now: datetime) -> Decision` and `reject_refund(conn, request_id: int, now: datetime) -> Decision`, each in its own transaction (decision 3A). Neither takes an amount or a customer.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_approve_pays_out_exact_amount`: a pending seeded request → `approved`; one payout with the request's amount and method; `decided_at` and the payout's `created_at` both equal `now`.
+  - `test_reject_pays_nothing_and_frees_items`: → `rejected`; no payout; the item can be requested again.
+  - `test_approve_unknown_request` (Review Focus 4): → `not_found`, no payout.
+  - `test_second_decision_returns_current_state` (Review Focus 4): approve twice → `already_approved` with the same `payout_id`; reject after approve → `already_approved`; reject twice → `already_rejected`; approve after reject → `already_rejected`. After each second call, the request and payout rows are unchanged. No `RestrictViolation` reaches the caller.
+  - `test_approved_without_payout_is_not_paid`: approving or rejecting the seeded approved, unpaid request on ORD-1019 → `already_approved` with `payout_id` None; no payout is created.
+  - `test_approvals_refuse_a_connection_they_cannot_commit_on`: both functions raise `RuntimeError` without autocommit or inside an open transaction, and change nothing.
+  - `test_concurrent_approvals_one_payout` (D12): A runs the conditional update and the payout insert by plain SQL in an open transaction; B's `approve_refund` waits (`wait_until_blocked`); A commits; B returns `already_approved` with A's `payout_id`; exactly one payout.
+  - `test_approve_and_reject_race`: the same, with B rejecting: exactly one outcome sticks, and the request and payout rows agree with it.
+  - `test_approvals_import_no_llm_code`: a subprocess imports `support.approvals`, and no `langchain*`, `langgraph*` or `support.llm*` module is loaded (D6).
+- [ ] **Step 2: Run them to see them fail.**
+- [ ] **Step 3: Implement** both functions as decision 3A describes.
+- [ ] **Step 4: Run them to see them pass,** then the full suite.
+- [ ] **Step 5: Commit.** `git commit -m "feat(approvals): approve and pay in one guarded transaction (D2a, D10)"`
+
+### Task 6: Close M3
+
+- [ ] **Step 1: The fresh whole-branch review** on the most capable model, as in M1 and M2, with this plan's Review Focus and the ledger's rulings. Report its findings before fixing anything.
+- [ ] **Step 2: Record what M3 decided and deferred** in this plan, including each build decision's cost if wrong.
+- [ ] **Step 3: The owner approves the new context.md §10 wording.** Then edit it (context.md is git-ignored, so the edit stays local).
+- [ ] **Step 4: Commit and push**, each with the owner's yes.
+
+---
+
+## M3 done when (from milestones.md)
+
+- The six tools run against the database, with the customer from the session and another customer's order returning the generic not-found (Tasks 1–4).
+- `request_refund` and `request_exchange` are idempotent (Tasks 3–4), and `create_handoff` uses the seven reason codes (Task 2).
+- Every tool call is written to `log.tool_calls` with its error class (Task 1).
+- Approval and payout are plain server functions, not tools (Task 5).
+- D3 tightening 1: an ineligible order, the wrong customer and a duplicate request each create no approval request (Task 3).
+- The concurrency tests: one refund-request row and one payout (Tasks 3 and 5), plus the refund-vs-exchange race (Task 4).
+- CI passes.

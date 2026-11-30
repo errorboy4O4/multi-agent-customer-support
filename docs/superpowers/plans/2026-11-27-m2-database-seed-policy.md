@@ -404,7 +404,7 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
 
   (The six decision answers and D15 are already recorded.) (Done: "M2 review and close" below.)
 - [x] **Step 3: The owner approves the new context.md §10 wording.** Then edit it (context.md is git-ignored, so the edit stays local).
-- [ ] **Step 4: Commit and push**, each with the owner's yes.
+- [x] **Step 4: Commit and push**, each with the owner's yes. (done as d6d878d; pushed, CI passed)
 
 
 ### M2 review and close: decided and carried forward
@@ -419,6 +419,33 @@ The scenarios, one rule each (dates are relative to `STORE_NOW`):
 - `Scenario` carries its own order spec; the coupon rules, timelines and filler rules as approved at the Task 4 review.
 - `connect()` passes `connect_timeout=5` (psycopg kept trying for up to 130 s).
 - The log schema's extra CHECKs and NOT NULLs, and its named constraints.
+
+**What each build decision costs if it's wrong** (copied from the executor's ledger on 29 Nov 2026, before it was deleted):
+
+| When | Decision | Cost if wrong |
+|---|---|---|
+| Setup | Work on `main`, no worktree, as in M1; every push needs the owner's yes. | A revert on `main` instead of a dropped branch. |
+| Task 1 | Postgres pinned to 18: Neon's default for new projects; 19 reached Neon on 19 Nov 2026 with feature gaps and no stated free-plan availability. | A one-line image bump later, as a recorded decision. |
+| Task 1 | The local container uses host port 5433, because a native Postgres 18 service owns 5432; CI keeps 5432. | One port number in `docker-compose.yml` and `.env`. |
+| Task 2 | `test_paid_request_cannot_be_rejected` expects `RestrictViolation` (SQLSTATE 23001), not the plan's `ForeignKeyViolation`; the update is blocked as decision 3 intends. | None to behaviour; M3 code must catch `RestrictViolation` (or `IntegrityError`). |
+| Task 2 | Added `test_approved_request_still_locks_item`, and a composite `(order_id, customer_id)` foreign key on handoffs (a handoff naming an order names the customer's own order). | One extra test, or one constraint to drop in a new migration. |
+| Task 2 | Migration checksums ignore CRLF vs LF (fixes a Task 1 defect: `core.autocrlf=true` would make a re-checked-out file look edited). | An edit that only changes line endings goes undetected, which is harmless. |
+| Task 3 | A prepaid RTO skips the non-returnable and window checks (the goods never reached the customer; D2a says full refund including shipping); `already_requested` still applies. | An RTO'd pair of socks is refunded, which D2a's "full refund" already implies. |
+| Task 3 | Exchanges: cancelled gives `order_cancelled`; any status other than delivered or returned (RTO included) gives `not_delivered`; a refund-locked item gives `already_requested`; returned orders get the same item checks as delivered. | An exchange verdict the agent explains slightly differently. |
+| Task 3 | `coupon_shares` raises `ValueError` for an empty price list or a price ≤ 0; a delivered or returned order with no `delivered_at` raises `ValueError`. | None; both are impossible inputs. |
+| Task 4 | `Scenario` carries its own order spec after the five interface fields, so each rule is one row in one file for the owner's review. | M5 reads a few more fields than the plan named. |
+| Task 4 | `expect_refund` is the first non-eligible item's verdict (or eligible), and `decision.eligible` must match. | None; the per-item verdicts are still printed. |
+| Task 4 | Coupons: FLAT100 (₹100 off at ₹499 of items), FLAT200 (₹200 off at ₹999), WELCOME10 (10%, rounded down to whole rupees); about 25% of filler orders use one. Owner-approved. | A seed change before Task 5. |
+| Task 4 | Filler returned orders always have an approved, paid-out refund of every item, from returnable products only; requested 1–5 days after delivery, decided 4 h later. | A seed change. |
+| Task 4 | Timelines: placed 3 days and shipped 2 days before delivery; RTO back 9 days after placement; cancelled 2 h after placement; scenario deliveries at 15:00 IST; stock 3–25 per size with three hand-set zero-stock sizes. | Cosmetic. |
+| Task 4 | Tests beyond the brief: `test_order_and_item_ids`, `test_timestamps_derive_from_now`, `test_shipping_fee_boundary`, `test_shipping_and_coupons_follow_store_rules` (a data-wide check alone missed the "shipping ignores the coupon" mutation, because no seeded order sits on that edge). | None recorded. |
+| Task 5 | The timeout test uses a local socket that accepts and never answers (`test_connect_fails_fast_when_server_never_answers`). RED measured 130.93 s, GREEN 5.01 s. A closed port also hung for 130 s on Windows, but a silent listener catches the bug on every OS. | None; a closed port also fails within 5 s with the fix. |
+| Task 5 | `test_reset_restarts_identity` also inserts a handoff and expects ID 1 after each reset, because `load_seed`'s `setval` hides a missing `RESTART IDENTITY` on every seeded table. | None. |
+| Task 5 | `fresh_db` resets the store after the migrations; the Task 2 constraint tests keep their own base rows and pass with the seed present. | None recorded. |
+| Task 6 | The `llm_calls` error-class check is a row in `test_enum_drift.py`'s table, so every Python-vs-database value list sits in one place. | None; `test_llm_log.py` keeps its bad-value `CheckViolation` case. |
+| Task 6 | `test_log_has_no_fk_into_store` reads `pg_constraint` (`information_schema` shows only constraints on tables the current role owns) and checks that the one store → log key exists. | None. |
+| Task 6 | Additions to `002_log.sql`: tokens and latency ≥ 0; NOT NULL on content, args, turn, tool_name and customer_id; named constraints. | M3 or M4 writing a NULL there gets an error, which is the intent. |
+| Close | The refund-request lifecycle guard goes to M3 as one conditional `UPDATE ... WHERE status = 'pending'` with a row-count check, never read-then-write. | Approved → pending, or an amount edit before payout, stays possible until M3. |
 
 **Fixed in the review's fix pass (owner approved 29 Nov 2026):**
 - **I1.** `ItemFacts` and `OrderFacts` convert plain strings to the enum types when created, and `refund_method_for` does the same, so a database row's `"cod"` still means store credit (D15). An unknown value raises `ValueError`.
