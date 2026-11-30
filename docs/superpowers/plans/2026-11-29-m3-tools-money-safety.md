@@ -147,13 +147,13 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 - [x] **Step 2: Run them to see them fail.** Run: `uv run pytest -q tests/tools/test_dispatch.py tests/tools/test_sessions.py tests/db/test_transactions.py`. Expected: FAIL (the new modules and the helper don't exist).
 - [x] **Step 3: Implement** the interfaces above. `run_tool` validates with `TOOL_SPECS[name].model_validate(args)` and passes the model's fields to the tool as keyword arguments. It calls `require_idle_autocommit(ctx.conn)` before anything else. The tool runs inside `ctx.conn.transaction()`. Once that block has ended, the log row is inserted in a second `ctx.conn.transaction()`, whatever happened.
 - [x] **Step 4: Run them to see them pass,** then the full suite. Run: `uv run pytest -q`. Expected: all pass.
-- [ ] **Step 5: Commit.** `git commit -m "feat(tools): tool context, sessions and the logging dispatcher (D11, D14)"`. This commit also carries the two M2 plan edits left uncommitted at M2's close (the cost-if-wrong table and the Task 7 Step 4 tick), and this plan.
+- [x] **Step 5: Commit.** `git commit -m "feat(tools): tool context, sessions and the logging dispatcher (D11, D14)"`. This commit also carries the two M2 plan edits left uncommitted at M2's close (the cost-if-wrong table and the Task 7 Step 4 tick), and this plan. (done as 25b4452; pushed, CI passed)
 
 ### Task 2: Facts from the database, the read tools and `create_handoff`
 
 **Files:**
 - Create: `backend/src/support/tools/facts.py`
-- Modify: `backend/src/support/tools/impl.py`
+- Modify: `backend/src/support/tools/impl.py`, `backend/src/support/db/transactions.py` (add `require_open_transaction`)
 - Test: `backend/tests/tools/test_facts.py`, `backend/tests/tools/test_read_tools.py`
 
 **Interfaces:**
@@ -161,11 +161,12 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 - Produces:
   - `load_order_facts(conn, customer_id: int, order_id: str, *, lock: bool = False) -> OrderFacts | None`: None if the order doesn't exist or isn't this customer's. `lock=True` takes the decision 2 lock (`... FOR UPDATE` on the order row) before reading the items.
   - `lock_order(conn, customer_id: int, order_id: str) -> bool`: the lock alone; False if not found. `RuntimeError` if no transaction is open. Measured 30 Nov 2026: on an autocommit connection outside a transaction, the `FOR UPDATE` lock is released as soon as the statement ends, so it would protect nothing. `load_order_facts(..., lock=True)` uses it, so it has the same guard.
-  - `inr(paise: int) -> str`: `inr(80734) == "807.34"`, `inr(69900) == "699.00"`.
+  - In `impl.py`: `ist_date(moment: datetime) -> str` and `refund_to(method: RefundMethod, payment: PaymentMethod) -> str`, which Task 3 also uses.
+  - In `impl.py`: `inr(paise: int) -> str`: `inr(80734) == "807.34"`, `inr(69900) == "699.00"`.
   - In `impl.py`: `get_order(ctx, order_id: str) -> dict`, `list_my_orders(ctx) -> dict`, `create_handoff(ctx, reason: HandoffReason, summary: str) -> dict`, each added to `TOOLS`.
   - `get_order` result keys: `order_id`, `status`, `payment_method`, `placed_on`, `delivered_on` (or null), `items` (`item_id`, `name`, `size`, `price_inr`), `coupon_code`, `refund_requests` (`request_id`, `status` as `pending_approval`/`approved`/`rejected`, `amount_inr`, `refund_to`, `items`), `exchanges` (`item_id`, `new_size`). `list_my_orders`: `{"orders": [{"order_id", "status", "placed_on", "item_count"}]}`, newest first. `create_handoff`: `{"handoff_id": "HO-<id>", "status": "open"}`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `test_db_facts_match_seed_facts`: for all 200 seeded orders, `load_order_facts(conn, owner, id) == order_facts(build_seed(), id)`. The database and the seed must agree on every field the policy reads.
   - `test_facts_none_for_other_customer_and_unknown_order`.
   - `test_lock_needs_an_open_transaction`: `lock_order` and `load_order_facts(..., lock=True)` each raise `RuntimeError` on an autocommit connection outside a transaction. Inside one, a second connection's `FOR UPDATE NOWAIT` raises `LockNotAvailable`.
@@ -175,9 +176,9 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
   - `test_get_order_shows_refunds_and_exchanges`: the seeded pending, approved, rejected and paid requests and the seeded exchange (ORD-1021) appear with the right states (D7 addition 3).
   - `test_list_my_orders_only_own_orders`: customer 1's list holds exactly the seed's orders for customer 1, newest first.
   - `test_create_handoff`: one `store.handoffs` row with the reason, summary, `ctx.conversation_id`, `created_at == ctx.now`, `order_id` NULL; a blank summary gives `invalid_argument`; a reason outside the seven gives `invalid_argument` (from the schema).
-- [ ] **Step 2: Run them to see them fail.** Expected: FAIL (modules don't exist).
-- [ ] **Step 3: Implement** the interfaces above. Every query filters on `customer_id = ctx.customer_id`, so another customer's order is simply absent.
-- [ ] **Step 4: Run them to see them pass,** then the full suite.
+- [x] **Step 2: Run them to see them fail.** Expected: FAIL (modules don't exist).
+- [x] **Step 3: Implement** the interfaces above. Every query filters on `customer_id = ctx.customer_id`, so another customer's order is simply absent.
+- [x] **Step 4: Run them to see them pass,** then the full suite.
 - [ ] **Step 5: Commit.** `git commit -m "feat(tools): order facts from the database; get_order, list_my_orders, create_handoff (D7)"`
 
 ### Task 3: `check_refund_eligibility` and `request_refund`

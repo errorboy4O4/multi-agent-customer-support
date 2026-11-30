@@ -19,3 +19,9 @@ def require_idle_autocommit(conn: psycopg.Connection) -> None:
         raise RuntimeError("this needs an autocommit connection")
     if conn.info.transaction_status != TransactionStatus.IDLE:
         raise RuntimeError("this can't run inside an open transaction")
+
+
+def require_open_transaction(conn: psycopg.Connection) -> None:
+    """Refuse to take a row lock that would be released as soon as the statement ends."""
+    if conn.info.transaction_status != TransactionStatus.INTRANS:
+        raise RuntimeError("a row lock needs an open transaction")
