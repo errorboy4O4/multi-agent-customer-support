@@ -230,6 +230,23 @@ def request_refund(
     return {"created": True, **_refund_request(created, facts.payment_method)}
 
 
+def _size_refusal(
+    verdict: Verdict, sizes: Sequence[Mapping[str, Any]], bought: str, refused: str
+) -> dict[str, Any]:
+    """The size can't be had, so list the product's sizes that can (M3 plan, Task 4a).
+
+    Never the size bought (asking for it gives same_size) or the size just refused: if
+    another exchange took its last unit, `sizes` still shows that unit in stock.
+    """
+    return {
+        "created": False,
+        "verdict": verdict.value,
+        "available_sizes": [
+            v["size"] for v in sizes if v["stock"] > 0 and v["size"] not in (bought, refused)
+        ],
+    }
+
+
 def request_exchange(
     ctx: ToolContext, order_id: str, item_id: str, new_size: str
 ) -> dict[str, Any]:
@@ -239,6 +256,7 @@ def request_exchange(
     # The same lock as request_refund. No constraint stops an item from being both refunded
     # and exchanged: this lock and the policy check after it do (M3 decision 2).
     facts = _facts_for_items(ctx, order_id, [item_id], lock=True)
+    bought = next(item.size for item in facts.items if item.item_id == item_id)
     exchange = {"item_id": item_id, "new_size": new_size, "status": "exchange_created"}
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         # A retry comes before the policy, which would refuse it (D7 tightening 3).
@@ -250,17 +268,20 @@ def request_exchange(
         ).fetchone()
         if existing is not None and existing["size"] == new_size:
             return {"created": False, **exchange}
-        # Only the sizes of the item's own product.
+        # Only the sizes of the item's own product, smallest first: the seed adds them in
+        # that order. Without ORDER BY, the order would depend on the query plan (D3).
         sizes = cur.execute(
             "SELECT v.id, v.product_id, v.size, v.stock FROM store.order_items i"
             " JOIN store.product_variants bought ON bought.id = i.variant_id"
             " JOIN store.product_variants v ON v.product_id = bought.product_id"
-            " WHERE i.id = %s",
+            " WHERE i.id = %s ORDER BY v.id",
             (item_id,),
         ).fetchall()
         verdict = decide_exchange(
             facts, item_id, new_size, {v["size"]: v["stock"] for v in sizes}, ctx.now
         )
+        if verdict in (Verdict.SIZE_UNAVAILABLE, Verdict.OUT_OF_STOCK):
+            return _size_refusal(verdict, sizes, bought, new_size)
         if verdict is not Verdict.ELIGIBLE:
             return {"created": False, "verdict": verdict.value}
         variant = next(v for v in sizes if v["size"] == new_size)
@@ -272,7 +293,7 @@ def request_exchange(
             (variant["id"],),
         )
         if cur.rowcount == 0:
-            return {"created": False, "verdict": Verdict.OUT_OF_STOCK.value}
+            return _size_refusal(Verdict.OUT_OF_STOCK, sizes, bought, new_size)
         cur.execute(
             "INSERT INTO store.exchanges (order_id, order_item_id, customer_id, product_id,"
             " new_variant_id, created_at) VALUES (%s, %s, %s, %s, %s, %s)",

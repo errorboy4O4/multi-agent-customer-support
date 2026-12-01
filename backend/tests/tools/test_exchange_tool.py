@@ -22,7 +22,7 @@ pytestmark = pytest.mark.db
 
 ALL_TOOLS = frozenset(TOOL_SPECS)
 NOT_FOUND = {"error": "not_found"}
-TEE_XL = 4  # size XL of the Classic Crew Tee (product 1)
+TEE_S, TEE_L, TEE_XL = 1, 3, 4  # sizes of the Classic Crew Tee (product 1)
 
 
 def _ctx(conn: psycopg.Connection, customer_id: int, conversation_id: int = 0) -> ToolContext:
@@ -57,6 +57,11 @@ def _refused(verdict: str) -> dict[str, Any]:
     return {"created": False, "verdict": verdict}
 
 
+def _no_size(verdict: str, *available_sizes: str) -> dict[str, Any]:
+    """The size can't be had, so the result lists the sizes that can (Task 4a)."""
+    return {"created": False, "verdict": verdict, "available_sizes": list(available_sizes)}
+
+
 def _new_exchanges(conn: psycopg.Connection) -> list[tuple[Any, ...]]:
     return conn.execute(
         "SELECT order_id, order_item_id, customer_id, product_id, new_variant_id, created_at"
@@ -86,35 +91,46 @@ def test_exchange_scenarios_match_policy(conn: psycopg.Connection) -> None:
         )
         if s.expect_exchange == "eligible":
             assert result == _created(s.order_id, s.exchange_to)
+        elif s.expect_exchange == "out_of_stock":
+            assert result == _no_size("out_of_stock", "S", "XL")
         else:
             assert result == _refused(s.expect_exchange)
 
 
 @pytest.mark.parametrize(
-    ("customer_id", "order_id", "new_size", "verdict"),
+    ("customer_id", "order_id", "new_size", "refusal"),
     [
-        (3, "ORD-1003", "M", "window_expired"),
-        (2, "ORD-1007", "L", "non_returnable"),
-        (3, "ORD-1013", "L", "not_delivered"),
-        (1, "ORD-1011", "L", "not_delivered"),  # RTO: it never reached the customer
-        (1, "ORD-1016", "L", "order_cancelled"),
-        (3, "ORD-1018", "L", "already_requested"),
-        (1, "ORD-1021", "XL", "already_exchanged"),
-        (1, "ORD-1021", "M", "already_exchanged"),  # back to the size that was bought
-        (2, "ORD-1022", "L", "out_of_stock"),
-        (1, "ORD-1001", "M", "same_size"),
-        (1, "ORD-1001", "XXL", "size_unavailable"),
-        (1, "ORD-1001", "32", "size_unavailable"),  # a real size, but of another product
-        (1, "ORD-1001", "xl", "size_unavailable"),  # matched exactly
-        (1, "ORD-1001", " XL", "size_unavailable"),
+        (3, "ORD-1003", "M", _refused("window_expired")),
+        (3, "ORD-1003", "XXL", _refused("window_expired")),  # so no size would help
+        (2, "ORD-1007", "L", _refused("non_returnable")),
+        (3, "ORD-1013", "L", _refused("not_delivered")),
+        (1, "ORD-1011", "L", _refused("not_delivered")),  # RTO: never reached the customer
+        (1, "ORD-1016", "L", _refused("order_cancelled")),
+        (3, "ORD-1018", "L", _refused("already_requested")),
+        (1, "ORD-1021", "XL", _refused("already_exchanged")),
+        (1, "ORD-1021", "M", _refused("already_exchanged")),  # back to the size bought
+        (1, "ORD-1001", "M", _refused("same_size")),
+        # These two list the sizes the customer can have: never M, which they bought.
+        (2, "ORD-1022", "L", _no_size("out_of_stock", "S", "XL")),
+        (1, "ORD-1001", "XXL", _no_size("size_unavailable", "S", "L", "XL")),
+        # A real size, but of another product.
+        (1, "ORD-1001", "32", _no_size("size_unavailable", "S", "L", "XL")),
+        # Sizes are matched exactly, so XL is still listed.
+        (1, "ORD-1001", "xl", _no_size("size_unavailable", "S", "L", "XL")),
+        (1, "ORD-1001", " XL", _no_size("size_unavailable", "S", "L", "XL")),
     ],
+    ids=lambda value: value["verdict"] if isinstance(value, dict) else None,
 )
 def test_refused_exchange_changes_nothing(
-    conn: psycopg.Connection, customer_id: int, order_id: str, new_size: str, verdict: str
+    conn: psycopg.Connection,
+    customer_id: int,
+    order_id: str,
+    new_size: str,
+    refusal: dict[str, Any],
 ) -> None:
     before = table_hashes(conn)
     result = request_exchange(_ctx(conn, customer_id), **_swap(order_id, new_size))
-    assert result == _refused(verdict)
+    assert result == refusal
     # A plain string: an enum would print as <Verdict...> in a prompt.
     assert type(result["verdict"]) is str
     assert table_hashes(conn) == before
@@ -130,12 +146,48 @@ def test_exchange_window_uses_the_store_clock(conn: psycopg.Connection) -> None:
 
 def test_refusal_is_not_logged_as_a_failed_call(db: psycopg.Connection) -> None:
     ctx = _live(db, 2)
-    assert _call(ctx, "request_exchange", _swap("ORD-1022", "L")) == _refused("out_of_stock")
+    refusal = _no_size("out_of_stock", "S", "XL")
+    assert _call(ctx, "request_exchange", _swap("ORD-1022", "L")) == refusal
     logged = db.execute(
         "SELECT result, error_class FROM log.tool_calls WHERE conversation_id = %s",
         (ctx.conversation_id,),
     ).fetchall()
-    assert logged == [(_refused("out_of_stock"), None)]  # D14: it never counts
+    assert logged == [(refusal, None)]  # D14: it never counts
+
+
+def test_available_sizes_leaves_out_sizes_with_no_stock(conn: psycopg.Connection) -> None:
+    ctx = _ctx(conn, 1)
+    _set_stock(conn, TEE_L, 0)
+    assert request_exchange(ctx, **_swap("ORD-1001", "L")) == _no_size("out_of_stock", "S", "XL")
+    result = request_exchange(ctx, **_swap("ORD-1001", "XXL"))
+    assert result == _no_size("size_unavailable", "S", "XL")
+    _set_stock(conn, TEE_S, 1)  # the last one still counts
+    _set_stock(conn, TEE_XL, 0)
+    assert request_exchange(ctx, **_swap("ORD-1001", "L")) == _no_size("out_of_stock", "S")
+    # M, the size bought, is still in stock, but it's no use to the customer.
+    _set_stock(conn, TEE_S, 0)
+    assert request_exchange(ctx, **_swap("ORD-1001", "L")) == _no_size("out_of_stock")
+    assert request_exchange(ctx, **_swap("ORD-1001", "XXL")) == _no_size("size_unavailable")
+
+
+def test_available_sizes_are_for_the_item_asked_about(conn: psycopg.Connection) -> None:
+    # One order: item 1 is a polo in M (its L is out of stock), item 3 is a tee in L.
+    ctx = _ctx(conn, 4)
+    polo = request_exchange(ctx, **_swap("ORD-1024", "XXL", item_number=1))
+    assert polo == _no_size("size_unavailable", "S", "XL")
+    tee = request_exchange(ctx, **_swap("ORD-1024", "XXL", item_number=3))
+    assert tee == _no_size("size_unavailable", "S", "M", "XL")
+
+
+def test_available_sizes_keep_the_size_order(conn: psycopg.Connection) -> None:
+    # The list has to be the same on every run (D3). Without ORDER BY, the order depends on
+    # how Postgres runs the query. Today it uses an index that happens to give the right
+    # order. Reading the table directly gives M, L, XL, S, because the update moves S's row.
+    _set_stock(conn, TEE_S, 5)
+    conn.execute("SET LOCAL enable_indexscan = off")  # until this test is rolled back
+    conn.execute("SET LOCAL enable_bitmapscan = off")
+    result = request_exchange(_ctx(conn, 1), **_swap("ORD-1001", "XXL"))
+    assert result == _no_size("size_unavailable", "S", "L", "XL")
 
 
 # --- arguments and ownership ------------------------------------------------------------
@@ -281,7 +333,8 @@ def test_failed_exchange_leaves_stock_unchanged(db: psycopg.Connection) -> None:
 
 @pytest.mark.parametrize(
     ("stock", "second_result"),
-    [(1, _refused("out_of_stock")), (2, _created("ORD-1024", "XL", 2))],
+    # The loser had read one XL in stock, but mustn't be offered it.
+    [(1, _no_size("out_of_stock", "S", "L")), (2, _created("ORD-1024", "XL", 2))],
     ids=["last_unit", "two_units"],
 )
 def test_last_unit_goes_to_one_customer(

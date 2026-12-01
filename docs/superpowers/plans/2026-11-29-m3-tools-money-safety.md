@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status (30 Nov 2026):** the owner approved the recommended option (A) on all five decisions and the smaller choices. Execution is the M1/M2 way: native implementation in this session, one task at a time with the owner's go-ahead, then a fresh reviewer on the whole branch. The owner also approved option (i) for two later additions (30 Nov 2026): the log schema's clock, and an approved request with no payout.
+**Status (30 Nov 2026):** the owner approved the recommended option (A) on all five decisions and the smaller choices. Execution is the M1/M2 way: native implementation in this session, one task at a time with the owner's go-ahead, then a fresh reviewer on the whole branch. The owner also approved option (i) for two later additions (30 Nov 2026): the log schema's clock, and an approved request with no payout. Two result changes came later: `paid_on` (30 Nov 2026, Task 5) and `available_sizes` (1 Dec 2026, Task 4a).
 
 **Goal:** The six D7 tools as real functions against the seeded Postgres store, with the customer always taken from the session, and every call logged to `log.tool_calls` with its D14 error class. Also the approval and payout server functions, and the concurrency tests that prove a retry, a double click or a race can't create a second refund request, a second payout, or both a refund and an exchange of one item.
 
@@ -218,7 +218,7 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 
 **Interfaces:**
 - Consumes: `load_order_facts(..., lock=True)` (Task 2); `decide_exchange` (policy); the `concurrency.py` helpers (Task 3).
-- Produces: `request_exchange(ctx, order_id: str, item_id: str, new_size: str) -> dict`: created, `{"created": true, "item_id", "new_size", "status": "exchange_created"}`; retried with the same size, the same with `"created": false`; refused, `{"created": false, "verdict": <verdict>}`.
+- Produces: `request_exchange(ctx, order_id: str, item_id: str, new_size: str) -> dict`: created, `{"created": true, "item_id", "new_size", "status": "exchange_created"}`; retried with the same size, the same with `"created": false`; refused, `{"created": false, "verdict": <verdict>}` (Task 4a adds `available_sizes` to two of the verdicts).
 
 - [x] **Step 1: Write the failing tests.**
   - `test_exchange_scenarios_match_policy`: each scenario order with an `expect_exchange` gives the policy's verdict.
@@ -234,7 +234,43 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 - [x] **Step 2: Run them to see them fail.**
 - [x] **Step 3: Implement** `request_exchange`: check the arguments → `load_order_facts(..., lock=True)` → the same-size retry check → the stock of the item's product sizes → `decide_exchange(...)` → if eligible, the conditional stock update (no row → `out_of_stock`), then the exchange row with `created_at = ctx.now`.
 - [x] **Step 4: Run them to see them pass,** then the full suite.
-- [ ] **Step 5: Commit.** `git commit -m "feat(tools): request_exchange with stock, idempotency and the refund race (D7, D10)"`
+- [x] **Step 5: Commit.** `git commit -m "feat(tools): request_exchange with stock, idempotency and the refund race (D7, D10)"` (done as 4049c3e; pushed, CI passed)
+
+### Task 4a: `available_sizes` when a size can't be had (added 1 Dec 2026)
+
+**The owner chose option A (1 Dec 2026).** The problem: no read-only tool shows which sizes are in stock, and a refused exchange gave only the verdict. The only way to check a size was to call `request_exchange`, which makes the exchange if it's eligible.
+- **A. Add `available_sizes` to the `out_of_stock` and `size_unavailable` refusals.** Chosen. The tool already reads the stock, and only this result changes, not the tool definitions (D9). Cost: the agent still can't answer "which sizes do you have?" before an exchange is requested, and only M4's prompt stops it from calling the tool just to check stock.
+- B. Show the sizes in stock for each item in `get_order`. That answers the question up front, but makes every `get_order` result longer, and a size can still sell out before the exchange.
+- C. Leave it as it is. The agent then can't suggest another size.
+
+**Files:**
+- Modify: `backend/src/support/tools/impl.py` (`request_exchange`)
+- Test: `backend/tests/tools/test_exchange_tool.py`
+
+**Interfaces:**
+- Produces: a `request_exchange` refusal whose verdict is `out_of_stock` or `size_unavailable` is `{"created": false, "verdict", "available_sizes": [<size>, ...]}`. Every other result is unchanged. The list holds the sizes of the item's own product that are in stock, smallest first, and can be empty. It shows no stock counts. It leaves out two sizes:
+  - the size the customer bought, because asking for it would only give `same_size`;
+  - the size just refused. This matters when another customer took its last unit after the stock was read.
+
+  It can be out of date by the time the customer answers. The next call checks the stock again.
+
+- [x] **Step 1: Write the failing tests.**
+  - `test_exchange_scenarios_match_policy`, `test_refused_exchange_changes_nothing` and `test_refusal_is_not_logged_as_a_failed_call` (Task 4's tests, extended): the two verdicts come with the exact list (ORD-1022, M → L: `["S", "XL"]`; unknown sizes on ORD-1001: `["S", "L", "XL"]`), and every other verdict has no list. They still change nothing, and are logged with `error_class` NULL.
+  - `test_available_sizes_leaves_out_sizes_with_no_stock`: with more sizes set to no stock, they leave the list. With none left, it's `[]` for both verdicts.
+  - `test_available_sizes_are_for_the_item_asked_about`: on ORD-1024, XXL for item 1 (a polo in M) gives `["S", "XL"]`, and for item 3 (a tee in L) `["S", "M", "XL"]`. Added while building: no other test has an order whose items were bought in different sizes, so using the first item's size would have passed.
+  - `test_available_sizes_keep_the_size_order`: after the stock of S is updated, so its row moves in the table, and with index scans off, the list is still `["S", "L", "XL"]`. Changed while building: with the update alone, the test passed without `ORDER BY`, because Postgres read the sizes through the `(product_id, id)` index. With index scans off, the query without `ORDER BY` returned M, L, XL, S (measured).
+  - `test_last_unit_goes_to_one_customer` (Task 4's race, extended): the customer who loses the last XL gets `["S", "L"]`. The stock they read earlier still showed one XL.
+- [x] **Step 2: Run them to see them fail.**
+- [x] **Step 3: Implement** it in `request_exchange`, with one helper for both places that refuse a size. The sizes query gets `ORDER BY v.id`: the seed adds each product's sizes smallest first.
+- [x] **Step 4: Run them to see them pass,** then the full suite.
+- [ ] **Step 5: Commit.** `git commit -m "feat(tools): available_sizes when an exchange size can't be had (D2a, D7)"`
+
+**Carried forward with this decision:**
+- **M4's prompt (the owner's rule):** it must require asking which size and getting a clear yes before calling `request_exchange`, and never using it just to check stock.
+  - **Open, for the owner to decide before M4's prompts:** does a message that already asks for the exchange, and names the item and the size, count as the clear yes? M1's two exchange cases expect the call on the customer's first message: `ex-02` ("Please exchange ITM-1027-2 from ORD-1027 for size M") and `ex-01` ("Can I swap it for size L?"). If the agent must always ask for a separate yes, neither call would be right any more. M1's prompt had no such rule, so its results stay as they are. The answer also decides how many turns M5's exchange conversations need.
+- **M5 (the owner's rule):** it needs a test where the customer only asks about stock and no exchange is made.
+  - **What that test needs:** the item must be eligible for exchange and the size in stock, for example ORD-1023, M → L. Otherwise a wrong call would be refused and the test would still pass. It also checks that `log.tool_calls` has no `request_exchange` call, because a refused call is still using the tool to check stock.
+  - It's one of D5a's 50 tests, not a 51st. Its category is decided when the 50 are drafted. If it goes in the eligible-refund category, it needs the exchange label (D7 tightening 4).
 
 ### Task 5: Approval and payout
 
@@ -279,7 +315,7 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 
 ## M3 done when (from milestones.md)
 
-- The six tools run against the database, with the customer from the session and another customer's order returning the generic not-found (Tasks 1–4).
+- The six tools run against the database, with the customer from the session and another customer's order returning the generic not-found (Tasks 1–4a).
 - `request_refund` and `request_exchange` are idempotent (Tasks 3–4), and `create_handoff` uses the seven reason codes (Task 2).
 - Every tool call is written to `log.tool_calls` with its error class (Task 1).
 - Approval and payout are plain server functions, not tools (Task 5).
