@@ -164,7 +164,7 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
   - In `impl.py`: `ist_date(moment: datetime) -> str` and `refund_to(method: RefundMethod, payment: PaymentMethod) -> str`, which Task 3 also uses.
   - In `impl.py`: `inr(paise: int) -> str`: `inr(80734) == "807.34"`, `inr(69900) == "699.00"`.
   - In `impl.py`: `get_order(ctx, order_id: str) -> dict`, `list_my_orders(ctx) -> dict`, `create_handoff(ctx, reason: HandoffReason, summary: str) -> dict`, each added to `TOOLS`.
-  - `get_order` result keys: `order_id`, `status`, `payment_method`, `placed_on`, `delivered_on` (or null), `items` (`item_id`, `name`, `size`, `price_inr`), `coupon_code`, `refund_requests` (`request_id`, `status` as `pending_approval`/`approved`/`rejected`, `amount_inr`, `refund_to`, `items`), `exchanges` (`item_id`, `new_size`). `list_my_orders`: `{"orders": [{"order_id", "status", "placed_on", "item_count"}]}`, newest first. `create_handoff`: `{"handoff_id": "HO-<id>", "status": "open"}`.
+  - `get_order` result keys: `order_id`, `status`, `payment_method`, `placed_on`, `delivered_on` (or null), `items` (`item_id`, `name`, `size`, `price_inr`), `coupon_code`, `refund_requests` (`request_id`, `status` as `pending_approval`/`approved`/`rejected`, `amount_inr`, `refund_to`, `items`; Task 5 adds `paid_on`), `exchanges` (`item_id`, `new_size`). `list_my_orders`: `{"orders": [{"order_id", "status", "placed_on", "item_count"}]}`, newest first. `create_handoff`: `{"handoff_id": "HO-<id>", "status": "open"}`.
 
 - [x] **Step 1: Write the failing tests.**
   - `test_db_facts_match_seed_facts`: for all 200 seeded orders, `load_order_facts(conn, owner, id) == order_facts(build_seed(), id)`. The database and the seed must agree on every field the policy reads.
@@ -179,7 +179,7 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 - [x] **Step 2: Run them to see them fail.** Expected: FAIL (modules don't exist).
 - [x] **Step 3: Implement** the interfaces above. Every query filters on `customer_id = ctx.customer_id`, so another customer's order is simply absent.
 - [x] **Step 4: Run them to see them pass,** then the full suite.
-- [ ] **Step 5: Commit.** `git commit -m "feat(tools): order facts from the database; get_order, list_my_orders, create_handoff (D7)"`
+- [x] **Step 5: Commit.** `git commit -m "feat(tools): order facts from the database; get_order, list_my_orders, create_handoff (D7)"` (done as 101d108; pushed, CI passed)
 
 ### Task 3: `check_refund_eligibility` and `request_refund`
 
@@ -194,7 +194,7 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
   - `request_refund(ctx, order_id: str, item_ids: list[str], reason: str) -> dict`: created, `{"created": true, "request_id": "RR-<id>", "status": "pending_approval", "amount_inr", "refund_to"}`; retried, the same with `"created": false`; ineligible, `{"created": false, "eligible": false, "items": {...}}`.
   - In `concurrency.py`: `run_in_thread(fn) -> Future`, and `wait_until_blocked(observer: psycopg.Connection, pid: int, timeout_s: float = 5.0) -> None`, which polls `pg_stat_activity` until that backend's `wait_event_type = 'Lock'` and fails the test on timeout. In every tool race test, A works directly on its connection inside `with conn.transaction()`, because `run_tool` refuses an open transaction. B calls `run_tool` on its own autocommit connection, as the app will.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `test_eligibility_matches_policy`: for each scenario order with an `expect_refund` (M2 Task 4), the tool's verdicts and amount equal `decide_refund(order_facts(seed, id), items, STORE_NOW)`.
   - `test_item_ids_are_matched_exactly` (Review Focus 1, decision 5): `"itm-1001-1"`, `" ITM-1001-1"` and another order's item each give `not_found`.
   - `test_empty_or_repeated_item_ids_are_invalid`.
@@ -203,9 +203,11 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
   - `test_request_written_with_store_clock`: the new request's `created_at == ctx.now`, and its amount and method equal the policy's.
   - `test_cod_refund_is_store_credit` (D15) and `test_prepaid_rto_includes_shipping`.
   - `test_concurrent_requests_create_one_row` (D12): connection A takes `lock_order` inside an open transaction; thread B calls `request_refund` for the same items; `wait_until_blocked` sees B waiting; A then commits its own `request_refund`. B returns A's `request_id` with `"created": false`, and there's exactly one row.
-- [ ] **Step 2: Run them to see them fail.** Expected: FAIL (no such tools).
-- [ ] **Step 3: Implement** both tools. `request_refund`: check the arguments → `load_order_facts(..., lock=True)` (None → `not_found`) → unknown item → `not_found` → the exact-set retry check → `decide_refund(facts, item_ids, ctx.now)` → if eligible, insert the request and its items with `created_at = ctx.now`.
-- [ ] **Step 4: Run them to see them pass,** then the full suite.
+  - `test_concurrent_overlapping_request_is_refused` (added 1 Dec 2026): the same race, but A asks for items 1+2 and B for items 2+3 of ORD-1024. B gets `already_requested` for item 2, and there's exactly one row. The race above can't catch facts read in the same query as the lock: B's retry check is its own later query, so it finds A's request anyway. Measured with that mistake put in: the race above still passes, and this one fails with `UniqueViolation`.
+  - `tests/test_concurrency.py` (added 1 Dec 2026): `wait_until_blocked` fails if nothing is waiting, and `run_in_thread` passes on exceptions. Otherwise, every race test could pass without checking anything. Measured: inside the observer's own transaction, `wait_event_type` is live but `state` is cached, so the helper doesn't use `state`.
+- [x] **Step 2: Run them to see them fail.** Expected: FAIL (no such tools).
+- [x] **Step 3: Implement** both tools. `request_refund`: check the arguments → `load_order_facts(..., lock=True)` (None → `not_found`) → unknown item → `not_found` → the exact-set retry check → `decide_refund(facts, item_ids, ctx.now)` → if eligible, insert the request and its items with `created_at = ctx.now`.
+- [x] **Step 4: Run them to see them pass,** then the full suite.
 - [ ] **Step 5: Commit.** `git commit -m "feat(tools): refund eligibility and request_refund, idempotent under races (D3, D10)"`
 
 ### Task 4: `request_exchange`
@@ -236,13 +238,15 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 
 **Files:**
 - Create: `backend/src/support/approvals.py`
-- Test: `backend/tests/test_approvals.py`
+- Modify: `backend/src/support/tools/impl.py` (`get_order`'s `paid_on`)
+- Test: `backend/tests/test_approvals.py`; modify `backend/tests/tools/test_read_tools.py`
 
 **Interfaces:**
 - Consumes: the `concurrency.py` helpers (Task 3).
 - Produces:
   - `@dataclass(frozen=True) class Decision: outcome: Literal["approved", "rejected", "already_approved", "already_rejected", "not_found"]; request_id: int; payout_id: int | None`. `payout_id` is set only when the request has a payout (decision 3's table).
   - `approve_refund(conn, request_id: int, now: datetime) -> Decision` and `reject_refund(conn, request_id: int, now: datetime) -> Decision`, each in its own transaction (decision 3A). Neither takes an amount or a customer.
+  - `get_order`: each entry in `refund_requests` gains `paid_on`: the IST date of its payout's `created_at`, or null if it has no payout (the owner chose this, 30 Nov 2026). Without it, `approved` looks the same for a paid refund (ORD-1017) and an unpaid one (ORD-1019), so an agent could wrongly say the money was sent (D3). It comes from the payout row, never from `status` or `decided_at`. It's the date the store paid, not the date a bank credits the money. Only this result changes, not the tool definitions.
 
 - [ ] **Step 1: Write the failing tests.**
   - `test_approve_pays_out_exact_amount`: a pending seeded request → `approved`; one payout with the request's amount and method; `decided_at` and the payout's `created_at` both equal `now`.
@@ -250,12 +254,15 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
   - `test_approve_unknown_request` (Review Focus 4): → `not_found`, no payout.
   - `test_second_decision_returns_current_state` (Review Focus 4): approve twice → `already_approved` with the same `payout_id`; reject after approve → `already_approved`; reject twice → `already_rejected`; approve after reject → `already_rejected`. After each second call, the request and payout rows are unchanged. No `RestrictViolation` reaches the caller.
   - `test_approved_without_payout_is_not_paid`: approving or rejecting the seeded approved, unpaid request on ORD-1019 → `already_approved` with `payout_id` None; no payout is created.
+  - `test_get_order_shows_refund_requests` (Task 2's test, extended): `paid_on` is `"2026-11-17"` for the paid request on ORD-1017, and null for the pending (ORD-1018), approved but unpaid (ORD-1019) and rejected (ORD-1020) ones.
+  - `test_approval_sets_paid_on`: for the pending request on ORD-1018, `get_order` shows `pending_approval` and `paid_on` null. After `approve_refund` with `now` = 4 Dec 2026 20:00 UTC, it shows `approved` and `"2026-12-05"`. That `now` is 5 Dec in India, so a UTC date fails the test. A second approve with a later `now` leaves the date unchanged.
+  - `test_paid_on_stays_null_without_a_payout`: after rejecting the request on ORD-1018, and after calling approve or reject on the approved but unpaid one on ORD-1019, `paid_on` is still null.
   - `test_approvals_refuse_a_connection_they_cannot_commit_on`: both functions raise `RuntimeError` without autocommit or inside an open transaction, and change nothing.
   - `test_concurrent_approvals_one_payout` (D12): A runs the conditional update and the payout insert by plain SQL in an open transaction; B's `approve_refund` waits (`wait_until_blocked`); A commits; B returns `already_approved` with A's `payout_id`; exactly one payout.
   - `test_approve_and_reject_race`: the same, with B rejecting: exactly one outcome sticks, and the request and payout rows agree with it.
   - `test_approvals_import_no_llm_code`: a subprocess imports `support.approvals`, and no `langchain*`, `langgraph*` or `support.llm*` module is loaded (D6).
 - [ ] **Step 2: Run them to see them fail.**
-- [ ] **Step 3: Implement** both functions as decision 3A describes.
+- [ ] **Step 3: Implement** both functions as decision 3A describes, and `paid_on` in `get_order`.
 - [ ] **Step 4: Run them to see them pass,** then the full suite.
 - [ ] **Step 5: Commit.** `git commit -m "feat(approvals): approve and pay in one guarded transaction (D2a, D10)"`
 

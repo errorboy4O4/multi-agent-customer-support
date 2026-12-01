@@ -1,17 +1,20 @@
-"""The six D7 tools as plain functions. M3 Tasks 3 and 4 add the other three.
+"""The six D7 tools as plain functions. M3 Task 4 adds request_exchange.
 
 Each takes the session's context and arguments run_tool has already validated. Results
 hold no contact details, not even the customer's own, so no tool result can trigger the
 D3 leak check. Money is shown in rupees, and dates are IST dates.
 """
 
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
 from psycopg.rows import dict_row
 
 from support.domain import IST, PaymentMethod, RefundMethod
+from support.policy import OrderFacts, RefundDecision, decide_refund
 from support.tools.context import ToolContext, ToolError, ToolFn
+from support.tools.facts import load_order_facts
 from support.tools.schemas import HandoffReason
 
 _PAYMENT_LABELS = {PaymentMethod.UPI: "UPI", PaymentMethod.CARD: "card"}
@@ -35,6 +38,16 @@ def refund_to(method: RefundMethod, payment: PaymentMethod) -> str:
     if method is RefundMethod.STORE_CREDIT:
         return "store credit"
     return f"original payment ({_PAYMENT_LABELS[payment]})"
+
+
+def _refund_request(row: Mapping[str, Any], payment: PaymentMethod) -> dict[str, Any]:
+    """A refund_requests row as every tool shows it."""
+    return {
+        "request_id": f"RR-{row['id']}",
+        "status": _REQUEST_STATUS[row["status"]],
+        "amount_inr": inr(row["amount_paise"]),
+        "refund_to": refund_to(RefundMethod(row["refund_method"]), payment),
+    }
 
 
 def get_order(ctx: ToolContext, order_id: str) -> dict[str, Any]:
@@ -91,16 +104,7 @@ def get_order(ctx: ToolContext, order_id: str) -> dict[str, Any]:
             for i in items
         ],
         "coupon_code": order["coupon_code"],
-        "refund_requests": [
-            {
-                "request_id": f"RR-{r['id']}",
-                "status": _REQUEST_STATUS[r["status"]],
-                "amount_inr": inr(r["amount_paise"]),
-                "refund_to": refund_to(RefundMethod(r["refund_method"]), payment),
-                "items": r["items"],
-            }
-            for r in requests
-        ],
+        "refund_requests": [{**_refund_request(r, payment), "items": r["items"]} for r in requests],
         "exchanges": [{"item_id": e["order_item_id"], "new_size": e["size"]} for e in exchanges],
     }
 
@@ -129,6 +133,97 @@ def list_my_orders(ctx: ToolContext) -> dict[str, Any]:
     }
 
 
+def _facts_for_items(
+    ctx: ToolContext, order_id: str, item_ids: Sequence[str], *, lock: bool = False
+) -> OrderFacts:
+    if not item_ids or len(set(item_ids)) != len(item_ids):
+        raise ToolError("invalid_argument")
+    facts = load_order_facts(ctx.conn, ctx.customer_id, order_id, lock=lock)
+    # IDs must match exactly. An item that isn't in the order is a failed lookup, not a
+    # policy answer, so guessing at IDs counts towards two_failed (M3 decision 5, D14).
+    if facts is None or not set(item_ids) <= {item.item_id for item in facts.items}:
+        raise ToolError("not_found")
+    return facts
+
+
+def _verdicts(decision: RefundDecision) -> dict[str, str]:
+    return {item_id: verdict.value for item_id, verdict in decision.verdicts.items()}
+
+
+def check_refund_eligibility(
+    ctx: ToolContext, order_id: str, item_ids: list[str]
+) -> dict[str, Any]:
+    facts = _facts_for_items(ctx, order_id, item_ids)
+    decision = decide_refund(facts, item_ids, ctx.now)
+    method = decision.refund_method  # None unless every item is eligible
+    return {
+        "eligible": decision.eligible,
+        "items": _verdicts(decision),
+        "amount_inr": inr(decision.amount_paise) if decision.eligible else None,
+        "refund_to": refund_to(method, facts.payment_method) if method else None,
+        "includes_shipping": decision.includes_shipping,
+    }
+
+
+def _same_request(
+    ctx: ToolContext, order_id: str, item_ids: Sequence[str]
+) -> dict[str, Any] | None:
+    """The request for exactly these items that wasn't rejected. An item can be in only
+    one such request (D10 rule b), so there's never more than one match."""
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            "SELECT r.id, r.status, r.amount_paise, r.refund_method,"
+            " array_agg(ri.order_item_id) AS items"
+            " FROM store.refund_requests r"
+            " JOIN store.refund_request_items ri ON ri.refund_request_id = r.id"
+            " WHERE r.order_id = %s AND r.customer_id = %s AND r.status <> 'rejected'"
+            " GROUP BY r.id",
+            (order_id, ctx.customer_id),
+        ).fetchall()
+    return next((row for row in rows if set(row["items"]) == set(item_ids)), None)
+
+
+def request_refund(
+    ctx: ToolContext, order_id: str, item_ids: list[str], reason: str
+) -> dict[str, Any]:
+    """Ask for a refund. A human approves it; this moves no money (D2a, D3)."""
+    if not reason.strip():
+        raise ToolError("invalid_argument")
+    # From here until the transaction ends, no other refund request or exchange can be
+    # made on this order, so an item found free below is still free when it's claimed (M3
+    # decision 2). Approve and reject don't take this lock: they never claim an item.
+    facts = _facts_for_items(ctx, order_id, item_ids, lock=True)
+    # A retry gets its request back, as it is now (D10 rule a). This has to come before the
+    # policy, which would refuse the retry: its items are already in a request.
+    existing = _same_request(ctx, order_id, item_ids)
+    if existing is not None:
+        return {"created": False, **_refund_request(existing, facts.payment_method)}
+    decision = decide_refund(facts, item_ids, ctx.now)
+    if not decision.eligible:
+        return {"created": False, "eligible": False, "items": _verdicts(decision)}
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        created = cur.execute(
+            "INSERT INTO store.refund_requests (order_id, customer_id, amount_paise,"
+            " refund_method, reason, created_at) VALUES (%s, %s, %s, %s, %s, %s)"
+            " RETURNING id, status, amount_paise, refund_method",
+            (
+                order_id,
+                ctx.customer_id,
+                decision.amount_paise,
+                decision.refund_method,
+                reason,
+                ctx.now,
+            ),
+        ).fetchone()
+        assert created is not None
+        cur.executemany(
+            "INSERT INTO store.refund_request_items (refund_request_id, order_id, order_item_id)"
+            " VALUES (%s, %s, %s)",
+            [(created["id"], order_id, item_id) for item_id in item_ids],
+        )
+    return {"created": True, **_refund_request(created, facts.payment_method)}
+
+
 def create_handoff(ctx: ToolContext, reason: HandoffReason, summary: str) -> dict[str, Any]:
     """Also called directly by code, not only by a model (D7 addition 1, D14)."""
     if not summary.strip():
@@ -145,5 +240,7 @@ def create_handoff(ctx: ToolContext, reason: HandoffReason, summary: str) -> dic
 TOOLS: dict[str, ToolFn] = {
     "get_order": get_order,
     "list_my_orders": list_my_orders,
+    "check_refund_eligibility": check_refund_eligibility,
+    "request_refund": request_refund,
     "create_handoff": create_handoff,
 }
