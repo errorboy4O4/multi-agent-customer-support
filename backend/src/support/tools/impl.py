@@ -1,4 +1,4 @@
-"""The six D7 tools as plain functions. M3 Task 4 adds request_exchange.
+"""The six D7 tools as plain functions.
 
 Each takes the session's context and arguments run_tool has already validated. Results
 hold no contact details, not even the customer's own, so no tool result can trigger the
@@ -12,7 +12,13 @@ from typing import Any
 from psycopg.rows import dict_row
 
 from support.domain import IST, PaymentMethod, RefundMethod
-from support.policy import OrderFacts, RefundDecision, decide_refund
+from support.policy import (
+    OrderFacts,
+    RefundDecision,
+    Verdict,
+    decide_exchange,
+    decide_refund,
+)
 from support.tools.context import ToolContext, ToolError, ToolFn
 from support.tools.facts import load_order_facts
 from support.tools.schemas import HandoffReason
@@ -224,6 +230,57 @@ def request_refund(
     return {"created": True, **_refund_request(created, facts.payment_method)}
 
 
+def request_exchange(
+    ctx: ToolContext, order_id: str, item_id: str, new_size: str
+) -> dict[str, Any]:
+    """Swap an item for another size, once per item and only if it's in stock (D2a)."""
+    if not new_size.strip():
+        raise ToolError("invalid_argument")
+    # The same lock as request_refund. No constraint stops an item from being both refunded
+    # and exchanged: this lock and the policy check after it do (M3 decision 2).
+    facts = _facts_for_items(ctx, order_id, [item_id], lock=True)
+    exchange = {"item_id": item_id, "new_size": new_size, "status": "exchange_created"}
+    with ctx.conn.cursor(row_factory=dict_row) as cur:
+        # A retry comes before the policy, which would refuse it (D7 tightening 3).
+        existing = cur.execute(
+            "SELECT v.size FROM store.exchanges e"
+            " JOIN store.product_variants v ON v.id = e.new_variant_id"
+            " WHERE e.order_item_id = %s",
+            (item_id,),
+        ).fetchone()
+        if existing is not None and existing["size"] == new_size:
+            return {"created": False, **exchange}
+        # Only the sizes of the item's own product.
+        sizes = cur.execute(
+            "SELECT v.id, v.product_id, v.size, v.stock FROM store.order_items i"
+            " JOIN store.product_variants bought ON bought.id = i.variant_id"
+            " JOIN store.product_variants v ON v.product_id = bought.product_id"
+            " WHERE i.id = %s",
+            (item_id,),
+        ).fetchall()
+        verdict = decide_exchange(
+            facts, item_id, new_size, {v["size"]: v["stock"] for v in sizes}, ctx.now
+        )
+        if verdict is not Verdict.ELIGIBLE:
+            return {"created": False, "verdict": verdict.value}
+        variant = next(v for v in sizes if v["size"] == new_size)
+        # The order lock doesn't cover stock: an exchange on another order can take the last
+        # unit after it was read above. Postgres checks `stock > 0` again after waiting for
+        # that exchange, so only one of the two gets it (M3 decision 4).
+        cur.execute(
+            "UPDATE store.product_variants SET stock = stock - 1 WHERE id = %s AND stock > 0",
+            (variant["id"],),
+        )
+        if cur.rowcount == 0:
+            return {"created": False, "verdict": Verdict.OUT_OF_STOCK.value}
+        cur.execute(
+            "INSERT INTO store.exchanges (order_id, order_item_id, customer_id, product_id,"
+            " new_variant_id, created_at) VALUES (%s, %s, %s, %s, %s, %s)",
+            (order_id, item_id, ctx.customer_id, variant["product_id"], variant["id"], ctx.now),
+        )
+    return {"created": True, **exchange}
+
+
 def create_handoff(ctx: ToolContext, reason: HandoffReason, summary: str) -> dict[str, Any]:
     """Also called directly by code, not only by a model (D7 addition 1, D14)."""
     if not summary.strip():
@@ -242,5 +299,6 @@ TOOLS: dict[str, ToolFn] = {
     "list_my_orders": list_my_orders,
     "check_refund_eligibility": check_refund_eligibility,
     "request_refund": request_refund,
+    "request_exchange": request_exchange,
     "create_handoff": create_handoff,
 }

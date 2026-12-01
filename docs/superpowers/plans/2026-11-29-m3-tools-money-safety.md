@@ -208,7 +208,7 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 - [x] **Step 2: Run them to see them fail.** Expected: FAIL (no such tools).
 - [x] **Step 3: Implement** both tools. `request_refund`: check the arguments → `load_order_facts(..., lock=True)` (None → `not_found`) → unknown item → `not_found` → the exact-set retry check → `decide_refund(facts, item_ids, ctx.now)` → if eligible, insert the request and its items with `created_at = ctx.now`.
 - [x] **Step 4: Run them to see them pass,** then the full suite.
-- [ ] **Step 5: Commit.** `git commit -m "feat(tools): refund eligibility and request_refund, idempotent under races (D3, D10)"`
+- [x] **Step 5: Commit.** `git commit -m "feat(tools): refund eligibility and request_refund, idempotent under races (D3, D10)"` (done as feb0b90; pushed, CI passed)
 
 ### Task 4: `request_exchange`
 
@@ -220,18 +220,20 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 - Consumes: `load_order_facts(..., lock=True)` (Task 2); `decide_exchange` (policy); the `concurrency.py` helpers (Task 3).
 - Produces: `request_exchange(ctx, order_id: str, item_id: str, new_size: str) -> dict`: created, `{"created": true, "item_id", "new_size", "status": "exchange_created"}`; retried with the same size, the same with `"created": false`; refused, `{"created": false, "verdict": <verdict>}`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `test_exchange_scenarios_match_policy`: each scenario order with an `expect_exchange` gives the policy's verdict.
   - `test_exchange_uses_one_unit_of_stock` (decision 4): stock of the new variant goes down by exactly 1; the order item's `variant_id` is unchanged.
-  - `test_last_unit_goes_to_one_customer`: a size with stock 1; two exchanges into it from different orders; one gets `exchange_created`, the other `out_of_stock`, and stock ends at 0.
+  - `test_last_unit_goes_to_one_customer`: a size with stock 1; two exchanges into it from different orders; one gets `exchange_created`, the other `out_of_stock`, and stock ends at 0. Strengthened 1 Dec 2026: the two overlap on two connections, because one after the other, the second is refused by the policy and never reaches the conditional update. A second case starts with 2 units: both exchanges succeed and stock ends at 0. With 1 unit, writing back the stock read earlier minus one isn't caught (measured).
   - `test_retry_returns_same_exchange` and `test_other_size_after_exchange_is_already_exchanged`.
   - `test_other_customers_order_is_not_found`: the exchange tool gives the same `{"error": "not_found"}` as `get_order` for another customer's order and for an unknown one.
-  - `test_failed_exchange_leaves_stock_unchanged` (Review Focus 3): the test adds a temporary `BEFORE INSERT` trigger on `store.exchanges` that runs `store.refuse_change()`, and drops it in a `finally`, because the reset doesn't remove triggers. `run_tool` for an eligible exchange decrements the stock, fails on the insert, logs `{"exception": "RestrictViolation"}` and re-raises. The stock is unchanged and there's no exchange row. A probe on 30 Nov 2026 saw the stock go 15 → 14 → 15. The first draft used a second connection's uncommitted insert instead, but that can't work: the insert's foreign key locks the order row, so B stops at `FOR UPDATE` before it touches the stock (also measured).
-  - `test_refund_and_exchange_race` (decision 2): A holds `lock_order` and requests a refund of item X; B's `request_exchange` of X waits (`wait_until_blocked`); after A commits, B gets `already_requested`. Then the reverse order on another item: the refund gets `already_exchanged`.
+  - `test_failed_exchange_leaves_stock_unchanged` (Review Focus 3): the test adds a temporary `BEFORE INSERT` trigger on `store.exchanges` that runs `store.refuse_change()`, and drops it in a `finally`, because the reset doesn't remove triggers. Changed 1 Dec 2026: the trigger runs the test's own function instead, with the same error class. Its message gives the stock it sees, which must already be one lower. Otherwise the test would also pass if the exchange row were written first, with nothing to undo. `run_tool` for an eligible exchange decrements the stock, fails on the insert, logs `{"exception": "RestrictViolation"}` and re-raises. The stock is unchanged and there's no exchange row. A probe on 30 Nov 2026 saw the stock go 15 → 14 → 15. The first draft used a second connection's uncommitted insert instead, but that can't work: the insert's foreign key locks the order row, so B stops at `FOR UPDATE` before it touches the stock (also measured).
+  - `test_refund_and_exchange_race` (decision 2): A holds `lock_order` and requests a refund of item X; B's `request_exchange` of X waits (`wait_until_blocked`); after A commits, B gets `already_requested`. Then the reverse order on another item: the refund gets `already_exchanged`. Written as two tests: `test_refund_then_exchange_race` and `test_exchange_then_refund_race`. Measured 1 Dec 2026 with the lock and the facts read in one query: both fail, and the item ends up with both a refund request and an exchange, with no database error.
+  - `test_concurrent_exchanges_of_one_item` (added 1 Dec 2026; D7 tightening 3 names the double click): the same race between two exchanges of one item. The same size returns the first exchange with `"created": false`, and another size gets `already_exchanged`. Either way there's one exchange row and one unit taken.
+  - `test_blank_size_is_invalid` (added 1 Dec 2026): a blank `new_size` is `invalid_argument`, like a blank reason or summary. Any other unknown size, including `xl` for `XL`, is the policy's `size_unavailable`.
   - `test_exchange_written_with_store_clock`.
-- [ ] **Step 2: Run them to see them fail.**
-- [ ] **Step 3: Implement** `request_exchange`: check the arguments → `load_order_facts(..., lock=True)` → the same-size retry check → the stock of the item's product sizes → `decide_exchange(...)` → if eligible, the conditional stock update (no row → `out_of_stock`), then the exchange row with `created_at = ctx.now`.
-- [ ] **Step 4: Run them to see them pass,** then the full suite.
+- [x] **Step 2: Run them to see them fail.**
+- [x] **Step 3: Implement** `request_exchange`: check the arguments → `load_order_facts(..., lock=True)` → the same-size retry check → the stock of the item's product sizes → `decide_exchange(...)` → if eligible, the conditional stock update (no row → `out_of_stock`), then the exchange row with `created_at = ctx.now`.
+- [x] **Step 4: Run them to see them pass,** then the full suite.
 - [ ] **Step 5: Commit.** `git commit -m "feat(tools): request_exchange with stock, idempotency and the refund race (D7, D10)"`
 
 ### Task 5: Approval and payout
