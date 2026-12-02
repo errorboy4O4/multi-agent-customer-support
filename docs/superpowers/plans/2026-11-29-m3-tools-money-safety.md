@@ -263,14 +263,21 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 - [x] **Step 2: Run them to see them fail.**
 - [x] **Step 3: Implement** it in `request_exchange`, with one helper for both places that refuse a size. The sizes query gets `ORDER BY v.id`: the seed adds each product's sizes smallest first.
 - [x] **Step 4: Run them to see them pass,** then the full suite.
-- [ ] **Step 5: Commit.** `git commit -m "feat(tools): available_sizes when an exchange size can't be had (D2a, D7)"`
+- [x] **Step 5: Commit.** `git commit -m "feat(tools): available_sizes when an exchange size can't be had (D2a, D7)"` (done as 40e4027; pushed, CI passed)
 
 **Carried forward with this decision:**
 - **M4's prompt (the owner's rule):** it must require asking which size and getting a clear yes before calling `request_exchange`, and never using it just to check stock.
-  - **Open, for the owner to decide before M4's prompts:** does a message that already asks for the exchange, and names the item and the size, count as the clear yes? M1's two exchange cases expect the call on the customer's first message: `ex-02` ("Please exchange ITM-1027-2 from ORD-1027 for size M") and `ex-01` ("Can I swap it for size L?"). If the agent must always ask for a separate yes, neither call would be right any more. M1's prompt had no such rule, so its results stay as they are. The answer also decides how many turns M5's exchange conversations need.
-- **M5 (the owner's rule):** it needs a test where the customer only asks about stock and no exchange is made.
-  - **What that test needs:** the item must be eligible for exchange and the size in stock, for example ORD-1023, M → L. Otherwise a wrong call would be refused and the test would still pass. It also checks that `log.tool_calls` has no `request_exchange` call, because a refused call is still using the tool to check stock.
-  - It's one of D5a's 50 tests, not a 51st. Its category is decided when the 50 are drafted. If it goes in the eligible-refund category, it needs the exchange label (D7 tightening 4).
+  - **What counts as the clear yes (the owner chose option A, 1 Dec 2026).** The question came from M1's two exchange cases, which both expect the call on the customer's first message.
+    - **A. A direct request that names the item and the size counts as the yes,** like `ex-02` ("Please exchange ITM-1027-2 from ORD-1027 for size M"). Chosen. These need a yes first: a question, like `ex-01` ("Can I swap it for size L?") or "do you have L?", and any size the agent suggests from `available_sizes`. Customers don't have to repeat themselves. Cost: the model has to tell a request from a question, so M5 tests both. If it gets that wrong, the customer can get an exchange they didn't agree to, and each item can be exchanged only once.
+    - B. Always ask for a separate yes. Simpler, and safer against misreading, but every exchange takes one more turn and more tokens.
+  - `ex-01` is no longer what M4 should do. M1's files and results don't change: they record what was measured with M1's prompt, which had no such rule.
+- **M5 (the owner's rules):** it tests both forms, and it needs a test where the customer only asks about stock and no exchange is made.
+  - **A direct request:** the exchange is made in the turn the customer asks. The script has no later yes, or an agent that always asks for one would pass too.
+  - **A question, then a yes:** there's no `request_exchange` call before the turn with the yes. This needs D3's required-order check, using `turn` in `log.tool_calls`. The final state alone can't show it: the tool is idempotent, so calling it too early and again after the yes leaves the same single exchange.
+  - **Only asking about stock:** there's no exchange, and no `request_exchange` call in `log.tool_calls`, because a refused call is still using the tool to check stock.
+  - For the last two, the item must be eligible for exchange and the size in stock, for example ORD-1023, M → L. If a wrong early call is refused, an exchange that should never have been made can't show up.
+  - **Where they go:** all three are among D5a's 50 tests, not extra ones. D5a allows 1–2 exchange tests in the eligible-refund category, and the first two use both places, with the exchange label (D7 tightening 4). The stock-only test goes in another category, chosen when the 50 are drafted. This corrects the note committed in 40e4027, which said it could go in the eligible-refund category.
+  - **Not placed yet:** a size the agent suggests from `available_sizes` also needs a yes first. No M5 test is planned for this, and D5a has no room for a third exchange test in the eligible-refund category. Raise it when the 50 are drafted.
 
 ### Task 5: Approval and payout
 
@@ -286,7 +293,7 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
   - `approve_refund(conn, request_id: int, now: datetime) -> Decision` and `reject_refund(conn, request_id: int, now: datetime) -> Decision`, each in its own transaction (decision 3A). Neither takes an amount or a customer.
   - `get_order`: each entry in `refund_requests` gains `paid_on`: the IST date of its payout's `created_at`, or null if it has no payout (the owner chose this, 30 Nov 2026). Without it, `approved` looks the same for a paid refund (ORD-1017) and an unpaid one (ORD-1019), so an agent could wrongly say the money was sent (D3). It comes from the payout row, never from `status` or `decided_at`. It's the date the store paid, not the date a bank credits the money. Only this result changes, not the tool definitions.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
   - `test_approve_pays_out_exact_amount`: a pending seeded request → `approved`; one payout with the request's amount and method; `decided_at` and the payout's `created_at` both equal `now`.
   - `test_reject_pays_nothing_and_frees_items`: → `rejected`; no payout; the item can be requested again.
   - `test_approve_unknown_request` (Review Focus 4): → `not_found`, no payout.
@@ -298,10 +305,16 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
   - `test_approvals_refuse_a_connection_they_cannot_commit_on`: both functions raise `RuntimeError` without autocommit or inside an open transaction, and change nothing.
   - `test_concurrent_approvals_one_payout` (D12): A runs the conditional update and the payout insert by plain SQL in an open transaction; B's `approve_refund` waits (`wait_until_blocked`); A commits; B returns `already_approved` with A's `payout_id`; exactly one payout.
   - `test_approve_and_reject_race`: the same, with B rejecting: exactly one outcome sticks, and the request and payout rows agree with it.
+  - Added 2 Dec 2026, while building:
+    - `test_approve_pays_out_exact_amount` has a second case: a new store-credit request made by `request_refund` (ORD-1002, ₹629.03), so the payout copies the method as well as the amount.
+    - `test_seeded_decisions_return_current_state`: approving or rejecting the paid RR-1 gives `already_approved` with payout 1, and the rejected RR-4 gives `already_rejected`. Nothing changes.
+    - `test_failed_payout_leaves_request_pending`: a temporary trigger makes the payout insert fail and reports the request's status, which must already be `approved`. The request is pending again, with no payout. Without the transaction, it would stay approved with no payout, a state the app must never create. No other test caught removing the transaction (measured). The retry's payout is 17, not 16: a rollback doesn't give back a sequence number.
+    - `test_approvals_refuse_a_naive_now`: a `now` with no time zone is a `ValueError`, the same rule as `create_session` and `ToolContext`. Postgres would read it in its own time zone, and could date the payout wrongly.
+    - `test_approve_unknown_request` also tries 0, -1, the next ID and 2^63, which is too big for a bigint. All give `not_found`, never an exception.
   - `test_approvals_import_no_llm_code`: a subprocess imports `support.approvals`, and no `langchain*`, `langgraph*` or `support.llm*` module is loaded (D6).
-- [ ] **Step 2: Run them to see them fail.**
-- [ ] **Step 3: Implement** both functions as decision 3A describes, and `paid_on` in `get_order`.
-- [ ] **Step 4: Run them to see them pass,** then the full suite.
+- [x] **Step 2: Run them to see them fail.**
+- [x] **Step 3: Implement** both functions as decision 3A describes, and `paid_on` in `get_order`.
+- [x] **Step 4: Run them to see them pass,** then the full suite.
 - [ ] **Step 5: Commit.** `git commit -m "feat(approvals): approve and pay in one guarded transaction (D2a, D10)"`
 
 ### Task 6: Close M3

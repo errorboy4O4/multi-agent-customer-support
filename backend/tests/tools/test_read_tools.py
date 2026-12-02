@@ -90,17 +90,18 @@ def test_get_order_not_delivered_yet(conn: psycopg.Connection) -> None:
 @pytest.mark.parametrize(
     ("customer_id", "order_id", "expected"),
     [
-        (3, "ORD-1018", ("RR-2", "pending_approval", "899.00", "original payment (UPI)")),
-        (4, "ORD-1019", ("RR-3", "approved", "1299.00", "original payment (card)")),
-        (5, "ORD-1020", ("RR-4", "rejected", "1399.00", "original payment (UPI)")),
-        (2, "ORD-1017", ("RR-1", "approved", "1999.00", "store credit")),  # paid out
+        (3, "ORD-1018", ("RR-2", "pending_approval", "899.00", "original payment (UPI)", None)),
+        (4, "ORD-1019", ("RR-3", "approved", "1299.00", "original payment (card)", None)),
+        (5, "ORD-1020", ("RR-4", "rejected", "1399.00", "original payment (UPI)", None)),
+        # Paid out: only a payout gives paid_on, never the status (M3 plan, Task 5).
+        (2, "ORD-1017", ("RR-1", "approved", "1999.00", "store credit", "2026-11-17")),
     ],
     ids=["pending", "approved", "rejected", "paid"],
 )
 def test_get_order_shows_refund_requests(
     conn: psycopg.Connection, customer_id: int, order_id: str, expected: tuple[str, ...]
 ) -> None:
-    request_id, status, amount, refund_to = expected
+    request_id, status, amount, refund_to, paid_on = expected
     assert get_order(_ctx(conn, customer_id), order_id)["refund_requests"] == [
         {
             "request_id": request_id,
@@ -108,6 +109,7 @@ def test_get_order_shows_refund_requests(
             "amount_inr": amount,
             "refund_to": refund_to,
             "items": [order_id.replace("ORD", "ITM") + "-1"],
+            "paid_on": paid_on,
         }
     ]
 

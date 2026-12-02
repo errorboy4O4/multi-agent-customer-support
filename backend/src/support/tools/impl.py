@@ -76,14 +76,18 @@ def get_order(ctx: ToolContext, order_id: str) -> dict[str, Any]:
             " ORDER BY split_part(i.id, '-', 3)::int",
             mine,
         ).fetchall()
+        # paid_on comes only from a payout, never from the status: request 3 is approved
+        # but unpaid, and the agent mustn't say its money was sent (M3 plan, Task 5).
         requests = cur.execute(
             "SELECT r.id, r.status, r.amount_paise, r.refund_method,"
             " array_agg(ri.order_item_id"
-            " ORDER BY split_part(ri.order_item_id, '-', 3)::int) AS items"
+            " ORDER BY split_part(ri.order_item_id, '-', 3)::int) AS items,"
+            " p.created_at AS paid_at"
             " FROM store.refund_requests r"
             " JOIN store.refund_request_items ri ON ri.refund_request_id = r.id"
+            " LEFT JOIN store.payouts p ON p.refund_request_id = r.id"
             " WHERE r.order_id = %s AND r.customer_id = %s"
-            " GROUP BY r.id ORDER BY r.created_at, r.id",
+            " GROUP BY r.id, p.id ORDER BY r.created_at, r.id",
             mine,
         ).fetchall()
         exchanges = cur.execute(
@@ -110,7 +114,15 @@ def get_order(ctx: ToolContext, order_id: str) -> dict[str, Any]:
             for i in items
         ],
         "coupon_code": order["coupon_code"],
-        "refund_requests": [{**_refund_request(r, payment), "items": r["items"]} for r in requests],
+        "refund_requests": [
+            {
+                **_refund_request(r, payment),
+                "items": r["items"],
+                # The day the store paid, not the day a bank credits it.
+                "paid_on": ist_date(r["paid_at"]) if r["paid_at"] else None,
+            }
+            for r in requests
+        ],
         "exchanges": [{"item_id": e["order_item_id"], "new_size": e["size"]} for e in exchanges],
     }
 
