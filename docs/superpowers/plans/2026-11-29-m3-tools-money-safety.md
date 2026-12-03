@@ -99,6 +99,7 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 - `support.tools.impl`, `support.tools.dispatch`, `support.tools.facts` and `support.approvals` import nothing from LangChain, LangGraph or `support.llm` (D6 tightening 4). `support.policy` stays pure (M2).
 - Every timestamp written to the `store` schema by a tool, an approval function or `create_session` comes from its `now` (decision 1). `log` rows use real time.
 - Every SQL value is a bound parameter; no string formatting of input into SQL.
+- Every tool call's and approval's transaction runs at READ COMMITTED, set as its first statement, whatever the connection's default (added after the final review, 2 Dec 2026).
 - Money is integer paise in code and in the database; rupees appear only in result strings (M2 decision 2).
 - Tests touch only a database whose name ends in `_test`. CI calls no LLM and needs no secrets (D12).
 
@@ -315,14 +316,123 @@ The problem: the policy returns the verdict `not_in_order` for such an item. D14
 - [x] **Step 2: Run them to see them fail.**
 - [x] **Step 3: Implement** both functions as decision 3A describes, and `paid_on` in `get_order`.
 - [x] **Step 4: Run them to see them pass,** then the full suite.
-- [ ] **Step 5: Commit.** `git commit -m "feat(approvals): approve and pay in one guarded transaction (D2a, D10)"`
+- [x] **Step 5: Commit.** `git commit -m "feat(approvals): approve and pay in one guarded transaction (D2a, D10)"` (done as a7693ed; pushed, CI passed)
 
 ### Task 6: Close M3
 
-- [ ] **Step 1: The fresh whole-branch review** on the most capable model, as in M1 and M2, with this plan's Review Focus and the ledger's rulings. Report its findings before fixing anything.
-- [ ] **Step 2: Record what M3 decided and deferred** in this plan, including each build decision's cost if wrong.
-- [ ] **Step 3: The owner approves the new context.md §10 wording.** Then edit it (context.md is git-ignored, so the edit stays local).
+- [x] **Step 1: The fresh whole-branch review** on the most capable model, as in M1 and M2, with this plan's Review Focus and the ledger's rulings. Report its findings before fixing anything.
+
+#### Final review and fix pass (2 Dec 2026)
+
+A fresh reviewer on Opus read `d6d878d..a7693ed` and ran the suite (363 passed). Its verdict was "with fixes": no Critical findings, 2 Important, 5 Minor. Claude reran its probes before reporting. The owner chose the fix pass below.
+
+**Fixed: the refund-vs-exchange rule depended on READ COMMITTED, and nothing set it (Important 1).**
+- Decision 2 works because each statement after the order lock sees what was committed before it began. Under REPEATABLE READ, the facts come from a snapshot taken before the lock wait. Measured: with only the second connection's default changed, `request_refund` on ORD-1023 created RR-19 after the exchange, so the item had a refund claim and an exchange, with no error. Approvals got a serialization error instead of the current state.
+- A pool, a role, a database setting or Neon could change the default, and every race test would still pass, because the tests use their own connections.
+- **Fix (the owner chose option A):** `use_read_committed(conn)` in `support.db.transactions` runs `SET TRANSACTION ISOLATION LEVEL READ COMMITTED` as the first statement of `run_tool`'s tool transaction and of each approval's transaction. It sets only that transaction's level, so the caller's connection keeps its default.
+- Rejected: B, refuse a connection that isn't READ COMMITTED (one more query per call, and a misconfigured pool stops every call); C, a note for M6 only (the gap stays open).
+- **Tests:** `test_tool_runs_at_read_committed` (a probe tool through `run_tool`, with the default at read committed, repeatable read and serializable; the caller's default is unchanged afterwards). The two refund-vs-exchange races and the two approval races also run with REPEATABLE READ as the second connection's default. All 7 stricter-default cases failed first. 8 mutations were caught, including "set the session default too", which only the unchanged-default check catches.
+
+**Carried forward to M4:**
+- **One tool call at a time per connection (Important 2).** `run_tool` can't run two calls at once on one connection. The second usually stops with an unlogged `RuntimeError`. In rare timing it becomes a savepoint inside the first call's transaction, and an error in the first call undoes it after it has returned `created: true`. Reasoned from psycopg's transaction handling, not run. M4 calls `run_tool` from its own code, so it decides: run a model's parallel calls one after another, or give each call its own connection. Say so in `run_tool`'s docstring when M4 makes that choice.
+- **two_failed (Minor 1).** A call that raised is logged with `error_class` NULL and `{"exception": ...}` as its result. Deriving "a call succeeded" as `error_class IS NULL` would count it as a success, which D14 doesn't intend. Treat a result with an `exception` key as not succeeded.
+- **Tool names (Minor 3).** A tool name that isn't a string, such as None, makes the log write fail (`NotNullViolation`, measured), so the call isn't logged. Make the name a string before calling `run_tool`.
+- **The handoff node.** D7 addition 1 has the node call `create_handoff` in code. Called directly, it gets no `log.tool_calls` row and no transaction from `run_tool`. Decide which is intended, and whether that row matters for D3's order checks.
+- **M4's prompt:** `approved` alone never means the money was sent. Only `paid_on` in `get_order` says so. A `request_refund` retry after approval returns `approved` with no `paid_on`, because the owner limited `paid_on` to `get_order`.
+
+**Carried forward to M6:**
+- The pool must give autocommit connections, or `run_tool` and the approval functions raise `RuntimeError`. Its isolation default no longer matters.
+
+**Deferred minors (not fixed):**
+- A literal backslash-u0000 in a text argument is refused as `invalid_argument` and counts towards two_failed (measured). `_postgres_can_store` searches the JSON text instead of the strings for a NUL character. Rare.
+- The hostile `order_id` test covers only `get_order`. The write tools reach the same bound query through `lock_order`.
+
+**Cost corrected:** the Task 3 ruling that approve and reject don't take the order lock. If a reject commits after a retry has read its facts but before the retry check, the retry gets the policy's `already_requested` for a request that has just been rejected. It isn't counted towards two_failed, and the next call is right.
+- [x] **Step 2: Record what M3 decided and deferred** in this plan, including each build decision's cost if wrong. (Done 2 Dec 2026: "M3 review and close" below.)
+- [x] **Step 3: The owner approves the new context.md §10 wording.** Then edit it (context.md is git-ignored, so the edit stays local). (Approved and applied 3 Dec 2026.)
 - [ ] **Step 4: Commit and push**, each with the owner's yes.
+
+### M3 review and close: decided and carried forward
+
+**Decided by the owner** (each recorded where it was made, above):
+- Decisions 1–5, option A, and the smaller choices (30 Nov 2026).
+- Option (i) for the log schema's clock and for an approved request with no payout (30 Nov 2026).
+- `paid_on` in `get_order` (30 Nov 2026, Task 5).
+- `available_sizes` in two refusals, and what counts as the clear yes for an exchange (1 Dec 2026, Task 4a).
+- The fix pass: option A for Important 1, notes only for everything else (2 Dec 2026).
+
+No decision in `docs/decisions.md` changed. The two result changes (`paid_on` and `available_sizes`) leave `TOOL_SPECS` and `TOOL_DESCRIPTIONS` as M1 measured them (D9).
+
+**What each build decision costs if it's wrong** (copied from the executor's ledger on 2 Dec 2026, before it is deleted):
+
+| When | Decision | Cost if wrong |
+|---|---|---|
+| Setup | Work on `main`, no worktree, as in M1 and M2. Every task, commit and push has the owner's yes. | A revert on `main` instead of a dropped branch. |
+| Pre-flight | `require_idle_autocommit` goes in a new `support/db/transactions.py`, not `connection.py`, which imports `support.llm`. `require_open_transaction` and `use_read_committed` joined it later. | One small module to merge back. |
+| Pre-flight | The race helpers are `tests/concurrency.py`, shared by the tool and approval tests. | One file move. |
+| Task 1 | What Postgres can't store (NUL, a lone surrogate, NaN) makes a call `invalid_argument`, logged in `ascii()` form. A garbled tool name is logged the same way. | A model call with a NUL in it counts towards two_failed. |
+| Task 1 | Checks run in this order: unknown tool, allowed list, arguments. A disallowed call stays `not_allowed` even with bad arguments. | The label, and whether that call counts towards two_failed. |
+| Task 1 | `LoggedErrorClass` and `Architecture` are rows in `test_enum_drift.py`'s table. | None. |
+| Task 1 | In `schemas.py`, only the `StructuredTool` import moved. `convert_to_openai_tool` gives the same output for all six tools before and after. | An M1 re-measure. |
+| Task 1 | Tests beyond the brief: log rows use real time, conversation labels, a failed log write propagates, unstorable values, a garbled tool name, a naive `now` in `create_session`, the token never in an error. | None. |
+| Task 2 | Items are sorted by item number as an integer, not as text, so a coupon tie goes to the earlier item (D2a). | None. |
+| Task 2 | `list_my_orders` breaks a `placed_at` tie by the higher order number. | Display order only. |
+| Task 2 | `load_order_facts(lock=True)` takes the lock in its own statement, then reads the facts in later ones. The Task 3 and Task 4 race mutations proved it. | A race could pass the policy on stale facts. |
+| Task 2 | `create_handoff` checks for a blank summary itself, because code calls it directly too (D7 addition 1). | None. |
+| Task 2 | Tests beyond the brief: the IST date boundary, paise padding, a 10-item order, request order, every customer's item counts, locking another customer's order, contact details checked against every result. | None. |
+| Task 3 | Added `test_concurrent_overlapping_request_is_refused`. The same-items race can't catch facts read in the same statement as the lock. | One extra test. |
+| Task 3 | Tests for the race helpers themselves (`tests/test_concurrency.py`). | Two small tests. |
+| Task 3 | `wait_until_blocked` reads `wait_event_type` only: `state` is cached inside a transaction. | The helper times out and the race tests fail, so it can't go unnoticed. |
+| Task 3 | The retry check compares item sets in Python, not sorted arrays in SQL. | None. |
+| Task 3 | A retry returns the request's current status, not always `pending_approval`. | None. |
+| Task 3 | `get_order` and `request_refund` share `_refund_request(...)`. `paid_on` is in `get_order` only (the owner's scope). | One small refactor. |
+| Task 3 | Verdicts are returned as plain strings. | None. |
+| Task 3 | Approve and reject don't take the order lock (cost corrected after the final review). | A reject that commits between a retry's facts and its retry check gives `already_requested` for a just-rejected request. It doesn't count towards two_failed, and the next call is right. |
+| Task 4 | The last-unit race overlaps two exchanges on two connections, with a second case at 2 units. | One extra case. |
+| Task 4 | The failed-exchange test uses its own temporary trigger, which reports the stock it sees. | A killed run leaves the function until the next run. |
+| Task 4 | Added `test_concurrent_exchanges_of_one_item` (same size, another size), for D7 tightening 3's double click. | Two extra race cases. |
+| Task 4 | A blank `new_size` is `invalid_argument`. Any other unknown size is the policy's `size_unavailable`, matched exactly. | Blank sizes count towards two_failed; one line to change. |
+| Task 4 | The stock of the size sent back doesn't go up. | That size's stock reads low until v1 records returns. |
+| Task 4a | `available_sizes` leaves out the size bought. | One condition to change. |
+| Task 4a | It leaves out the size just refused. A lost race uses the stock read before it. | The agent offers a size that has just sold out, and the next call refuses it. |
+| Task 4a | `same_size` gets no list. | One line. |
+| Task 4a | Sizes are ordered by variant ID, smallest first for all 40 seeded products (checked). | Display order, if a size is added to a product later. |
+| Task 4a | Added `test_available_sizes_are_for_the_item_asked_about` (ORD-1024). | One extra test. |
+| Task 4a | M5's question-then-yes test must check the turn of the `request_exchange` call. | M5 would pass an agent that exchanges without a yes. |
+| Task 5 | Added `test_failed_payout_leaves_request_pending`: no planned test caught removing the transaction. | One extra test and a temporary function. |
+| Task 5 | A naive `now` is a `ValueError`. | None. |
+| Task 5 | The approval functions read rows with `tuple_row`, whatever the connection's row factory. | None. |
+| Task 5 | A request still pending after the update found none raises `RuntimeError`. Not tested: READ COMMITTED makes it impossible. | An error instead of a wrong answer. |
+| Task 5 | Tests beyond the brief: a store-credit request, the seeded paid and rejected requests, IDs 0, −1, the next ID and 2^63, both race orders. | None. |
+| Final | The stricter-default tests change only the second connection's default, as a pool or role would. | None; the probe test covers `run_tool`'s own connection. |
+| Final | Important 2 (parallel calls on one connection) is a note for M4, not a lock in `run_tool`. | If M4 runs calls in parallel and misses the note, a created request or exchange can be undone after it was reported. |
+| Final | Minors 1 and 3, and the handoff node's log row, are notes for M4. | A wrong two_failed count, or an unlogged call. |
+| Final | The reviewer's ten declined-to-judge lines all stand (each with its reason in the ledger). | See each line. |
+
+**Carried forward, in one place** (details in the sections above):
+- **Before M4:** the store rename, checked against real brands (M2).
+- **M4:**
+  - The prompt: an exchange needs a clear yes (Task 4a, option A); never call `request_exchange` just to check stock; `approved` alone never means the money was sent.
+  - Each agent's allowed-tools list (D7).
+  - One tool call at a time per connection, or one connection per call; then the `run_tool` docstring sentence.
+  - two_failed: a logged exception isn't a success.
+  - The tool name is a string before `run_tool`.
+  - Whether the handoff node's direct `create_handoff` call gets a log row.
+- **M5:**
+  - The three exchange tests from Task 4a, among the 50.
+  - Not placed yet: a test for a size the agent suggests from `available_sizes`.
+  - Customer 5's prepaid RTO ORD-1173 is refundable at `STORE_NOW` (M2).
+- **M6:**
+  - The pool gives autocommit connections.
+  - The staff screen shows "approved, not paid" for a request with no payout (decision 3 (i)).
+  - The API passes `STORE_NOW` until M7 decides the demo's "now" (decision 1).
+  - No staff identity is recorded on a decision (D11; M6 or Phase 2).
+- **M7:** the demo's "now", and whether `connect_timeout=5` is enough for a waking Neon compute (M2).
+- **Accepted for v1, not scheduled:** a database trigger for the request status (decision 3 C, "a Phase 2 candidate if wanted"); the two-commit gap, and `create_handoff` not being idempotent (smaller choices).
+
+**Open, not decided:** the `db` fixture resets the store twice per test (raised in Task 1). At Task 5 the full suite took 131 s locally; CI's test step took 23 s.
+
+**Deferred minors:** the two under "Final review and fix pass" above.
 
 ---
 

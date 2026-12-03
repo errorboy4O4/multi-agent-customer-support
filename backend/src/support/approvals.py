@@ -12,7 +12,7 @@ from typing import Literal
 import psycopg
 from psycopg.rows import tuple_row
 
-from support.db.transactions import require_idle_autocommit
+from support.db.transactions import require_idle_autocommit, use_read_committed
 
 Outcome = Literal["approved", "rejected", "already_approved", "already_rejected", "not_found"]
 _ALREADY: dict[str, Outcome] = {"approved": "already_approved", "rejected": "already_rejected"}
@@ -40,6 +40,7 @@ def _decide(
 ) -> Decision:
     _check(conn, now)
     with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
+        use_read_committed(conn)
         # One statement checks and decides (M3 decision 3A). If another call decided this
         # request first, Postgres waits for it to commit, then checks `status = 'pending'`
         # again, so only one decision is ever made.

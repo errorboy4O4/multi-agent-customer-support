@@ -13,6 +13,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from concurrency import default_isolation, set_default_isolation
 from psycopg import errors
 
 from support.db.connection import connect
@@ -95,6 +96,26 @@ def test_log_rows_use_real_time(db: psycopg.Connection) -> None:
     ).fetchone()
     assert before is not None and after is not None and times is not None
     assert before[0] <= times[0] <= times[1] <= after[0]
+
+
+def _isolation(ctx: ToolContext) -> dict[str, Any]:
+    row = ctx.conn.execute("SHOW transaction_isolation").fetchone()
+    assert row is not None
+    return {"isolation": row[0]}
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("default", ["read committed", "repeatable read", "serializable"])
+def test_tool_runs_at_read_committed(ctx: ToolContext, default: str) -> None:
+    # The order lock protects the facts read after it only if each statement sees what was
+    # committed before it began. Under a stricter default, the facts would come from a
+    # snapshot taken before the lock wait (M3 decision 2; final review, Important 1).
+    set_default_isolation(ctx.conn, default)
+    registry = {"list_my_orders": _isolation}
+    result = run_tool(ctx, "list_my_orders", {}, allowed=ALL_TOOLS, registry=registry)
+    assert result == {"isolation": "read committed"}
+    # Only that transaction: the caller's connection keeps its own default.
+    assert default_isolation(ctx.conn) == default
 
 
 def _empty(_ctx: ToolContext) -> dict[str, Any]:

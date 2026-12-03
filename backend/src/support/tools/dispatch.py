@@ -13,7 +13,7 @@ from typing import Any, Literal
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from support.db.transactions import require_idle_autocommit
+from support.db.transactions import require_idle_autocommit, use_read_committed
 from support.tools.context import ToolContext, ToolError, ToolFn
 from support.tools.impl import TOOLS
 from support.tools.schemas import TOOL_SPECS
@@ -42,6 +42,7 @@ def run_tool(
         if error_class is None:
             tool = (TOOLS if registry is None else registry)[name]
             with ctx.conn.transaction():
+                use_read_committed(ctx.conn)
                 result = tool(ctx, **kwargs)
         else:
             result = {"error": error_class}

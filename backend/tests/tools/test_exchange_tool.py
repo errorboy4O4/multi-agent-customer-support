@@ -5,7 +5,12 @@ from typing import Any
 
 import psycopg
 import pytest
-from concurrency import run_in_thread, wait_until_blocked
+from concurrency import (
+    STRICTER_DEFAULTS,
+    run_in_thread,
+    set_default_isolation,
+    wait_until_blocked,
+)
 from psycopg import errors
 
 from support.db.conversations import create_conversation
@@ -390,8 +395,14 @@ def _claim_count(conn: psycopg.Connection, item_id: str) -> int:
     ).rowcount
 
 
-def test_refund_then_exchange_race(db: psycopg.Connection, db2: psycopg.Connection) -> None:
-    # No constraint stops an item from having both: only the lock and the policy do.
+@pytest.mark.parametrize("default", STRICTER_DEFAULTS)
+def test_refund_then_exchange_race(
+    db: psycopg.Connection, db2: psycopg.Connection, default: str
+) -> None:
+    # No constraint stops an item from having both: only the lock and the policy do. The
+    # policy sees the refund only at READ COMMITTED, so run_tool sets it whatever the
+    # connection's default (M3 final review, Important 1).
+    set_default_isolation(db2, default)
     stock = _stock(db)
     exchange = ("request_exchange", _swap("ORD-1001", "XL"))
     first, second = _race(db, db2, 1, _refund("ORD-1001"), exchange)
@@ -401,7 +412,13 @@ def test_refund_then_exchange_race(db: psycopg.Connection, db2: psycopg.Connecti
     assert _stock(db) == stock
 
 
-def test_exchange_then_refund_race(db: psycopg.Connection, db2: psycopg.Connection) -> None:
+@pytest.mark.parametrize("default", STRICTER_DEFAULTS)
+def test_exchange_then_refund_race(
+    db: psycopg.Connection, db2: psycopg.Connection, default: str
+) -> None:
+    # Measured under REPEATABLE READ without the fix: RR-19 was created, so the item had
+    # one refund claim and one exchange.
+    set_default_isolation(db2, default)
     exchange = ("request_exchange", _swap("ORD-1023", "L"))
     first, second = _race(db, db2, 3, exchange, _refund("ORD-1023"))
     assert first == _created("ORD-1023", "L")

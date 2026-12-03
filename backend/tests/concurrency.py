@@ -28,6 +28,22 @@ def run_in_thread[T](fn: Callable[[], T]) -> Future[T]:
     return future
 
 
+# A stricter default than Postgres's own, as a pool, a role or a database setting could
+# give a connection (M3 final review, Important 1).
+STRICTER_DEFAULTS = ["read committed", "repeatable read"]
+
+
+def set_default_isolation(conn: psycopg.Connection, level: str) -> None:
+    """Set the isolation level every later transaction on this connection starts with."""
+    conn.execute("SELECT set_config('default_transaction_isolation', %s, false)", (level,))
+
+
+def default_isolation(conn: psycopg.Connection) -> str:
+    row = conn.execute("SHOW default_transaction_isolation").fetchone()
+    assert row is not None
+    return row[0]
+
+
 def wait_until_blocked(observer: psycopg.Connection, pid: int, timeout_s: float = 5.0) -> None:
     """Return once that backend is waiting for a lock, or fail the test.
 

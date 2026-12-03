@@ -7,7 +7,13 @@ from typing import Any
 
 import psycopg
 import pytest
-from concurrency import run_in_thread, wait_until_blocked
+from concurrency import (
+    STRICTER_DEFAULTS,
+    default_isolation,
+    run_in_thread,
+    set_default_isolation,
+    wait_until_blocked,
+)
 
 from support.approvals import Decision, Outcome, approve_refund, reject_refund
 from support.db.reset import table_hashes
@@ -257,9 +263,14 @@ def _first_decision_waits_for(
     return payout_id, waiting.result(timeout=5)
 
 
-def test_concurrent_approvals_one_payout(db: psycopg.Connection, db2: psycopg.Connection) -> None:
+@pytest.mark.parametrize("default", STRICTER_DEFAULTS)
+def test_concurrent_approvals_one_payout(
+    db: psycopg.Connection, db2: psycopg.Connection, default: str
+) -> None:
     # B read "pending" before A committed. Postgres checks `status = 'pending'` again
-    # after A commits, so B updates nothing and reads A's payout.
+    # after A commits, so B updates nothing and reads A's payout. Under a stricter default
+    # B would get a serialization error instead, so the approval sets READ COMMITTED.
+    set_default_isolation(db2, default)
     payout_id, second = _first_decision_waits_for(db, db2, "approve", "approve")
     assert payout_id == NEXT_PAYOUT
     assert second == Decision("already_approved", PENDING, payout_id)
@@ -267,6 +278,7 @@ def test_concurrent_approvals_one_payout(db: psycopg.Connection, db2: psycopg.Co
     assert _request(db, PENDING) == ("approved", STORE_NOW)
 
 
+@pytest.mark.parametrize("default", STRICTER_DEFAULTS)
 @pytest.mark.parametrize(
     ("first", "second", "outcome", "status"),
     [
@@ -281,12 +293,15 @@ def test_approve_and_reject_race(
     second: str,
     outcome: Outcome,
     status: str,
+    default: str,
 ) -> None:
+    set_default_isolation(db2, default)
     payout_id, decision = _first_decision_waits_for(db, db2, first, second)
     assert decision == Decision(outcome, PENDING, payout_id)
     # Only the first decision sticks, and the payouts agree with it.
     assert _request(db, PENDING) == (status, STORE_NOW)
     assert [p[0] for p in _payouts(db, PENDING)] == ([payout_id] if payout_id else [])
+    assert default_isolation(db2) == default  # the caller's connection is unchanged
 
 
 def test_approvals_import_no_llm_code() -> None:
