@@ -350,7 +350,7 @@ A fresh reviewer on Opus read `d6d878d..a7693ed` and ran the suite (363 passed).
 **Cost corrected:** the Task 3 ruling that approve and reject don't take the order lock. If a reject commits after a retry has read its facts but before the retry check, the retry gets the policy's `already_requested` for a request that has just been rejected. It isn't counted towards two_failed, and the next call is right.
 - [x] **Step 2: Record what M3 decided and deferred** in this plan, including each build decision's cost if wrong. (Done 2 Dec 2026: "M3 review and close" below.)
 - [x] **Step 3: The owner approves the new context.md §10 wording.** Then edit it (context.md is git-ignored, so the edit stays local). (Approved and applied 3 Dec 2026.)
-- [ ] **Step 4: Commit and push**, each with the owner's yes.
+- [x] **Step 4: Commit and push**, each with the owner's yes. (done as 78a725e; pushed, CI passed)
 
 ### M3 review and close: decided and carried forward
 

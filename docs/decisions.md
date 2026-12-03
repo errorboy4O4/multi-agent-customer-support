@@ -382,6 +382,54 @@ Options considered (for the decisions log):
 
 ---
 
+## D16. The store's name is Bunvaro (decided 3 Dec 2026)
+
+- **Why a new name:** D2 says the store is fictional, and "Saanjh" is used by real Indian fashion businesses (the "Saanjh by Lea" label and a Pune ethnic-wear outfitter, M2 plan; Flipkart also lists Saanjh products). D2's text stays unchanged.
+- **The name:** Bunvaro, from *bunna* ("to weave"). It's used in M4's prompts, M6's UI and the README.
+- **Unchanged:** `evals/model_check/system_prompt.md` keeps "Saanjh", because it's part of M1's pre-registered check.
+- **The guard test:** `test_no_store_name_in_seed` fails if "saanjh" or "bunvaro" appears, ignoring case, in any text value of the seed. `build_seed()` itself doesn't raise (M2's design, kept).
+
+**The check every candidate got (3 Dec 2026).** A name passes only if no real fashion business, label, shop or collection uses it:
+1. Two web searches: clothing, fashion, label and boutique, then Indian Instagram shops.
+2. The Instagram handle, opened directly. Search had missed every account found this way.
+3. Marketplaces: a web search limited to Flipkart, Amazon.in, Myntra, Nykaa, Meesho and AJIO, and Flipkart's brand page for the name (`/clothing-and-accessories/<name>~brand/pr?sid=clo`). On the same day, that brand page found real Saanjh products, so the method can catch a real brand. Flipkart's search page isn't enough: it changes an unknown name into similar words.
+4. Domains: .com and .in, looked up in the registries (RDAP).
+5. The seed: no text value contains the name, so the guard test can't trip on a fake customer or product.
+
+**Limits of the check:**
+- The search tool is US-based and covers Instagram only partly.
+- Amazon.in and Myntra block automated page loads, so they're covered only by the limited web search.
+- India's trademark register wasn't searched.
+- A pass means nothing was found on 3 Dec 2026, not that the name is proven unused.
+
+**Bunvaro's result:**
+- No exact-name business in either search. The nearest are Bunivo (a men's clothing shop) and BunaStudio (an Indian-inspired label).
+- No Instagram account at @bunvaro.
+- No products on Flipkart's Bunvaro brand page.
+- bunvaro.com isn't registered (RDAP 404, and no DNS record); neither is bunvaro.in (RDAP 404).
+- No seed text value contains it.
+
+**Rejected, with the evidence:**
+- **Rangvela:**
+  - Flipkart's RANGVELA brand page lists 29 different products, and a product page (an embroidered kurta, trouser and dupatta set) showed in stock on 3 Dec 2026.
+  - Instagram @rang_vela is an account named "RANGVELA".
+  - rangvela.in is registered.
+  - Correction to the evidence first reported: rangvela.com isn't registered today (RDAP 404). That claim came from an old search-index crawl.
+  - My first check passed Rangvela on search alone. My second wrongly said the Flipkart listing didn't exist, because it read only Flipkart's search page.
+- **Dhaagvi:** @dhaagvi is a handmade-fashion business with 6,806 followers and 2,299 posts; dhaagvi.com is registered.
+- **Loomvi:** @loomvi is a small shop account ("Loomvi 🍃🛍"); loomvi.com is registered.
+- **Tanvora:** a Flipkart listing, "Tanvora Women Self Design Casual Purple Shirt" (seen in a search result, not opened). tanvora.com is a software company.
+- **Sutrika:** Sutrika Boutique (Bengaluru), House of Sutrika (Delhi) and Sutrika Store (Mumbai).
+- **Pehnavo:** one letter from Pehnaava, a women's clothing store in Goa.
+- **Too close to a real label:** Tantuka (Tantukaarya, a Bengaluru casual-wear label), Kapdora (Kapda Dori, a bridal label), Zariqo (ZARIYA, about 17K followers), Chhapvi (Chhap, 21K followers; Chhavi, 16K).
+
+Options considered (for the decisions log):
+- **A. Bunvaro: chosen.** The only candidate with nothing on its Instagram handle, no products on Flipkart's brand page, and both domains free. Cost: to a non-Hindi reader, "Bun" can read as the English word.
+- B. Kasidora, from *kasida* (a kind of embroidery). It passed, but @kasidora is a person's account, and the .com lookup didn't finish.
+- C. Sootvi or Silaivo. Both passed the exact-name check, but each is one letter or one ending from a real Indian fashion seller: Sooti Textiles, and Silai Studio on Nykaa Fashion. Rejected.
+
+---
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.

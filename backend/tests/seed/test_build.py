@@ -113,11 +113,16 @@ def test_seeded_amounts_come_from_policy(seed: Seed) -> None:
         assert decision.refund_method == request.refund_method, request
 
 
+# The old placeholder (used by real businesses) and the store's name (D16).
+STORE_NAMES = ("saanjh", "bunvaro")
+
+
 def test_no_store_name_in_seed(seed: Seed) -> None:
     for table in vars(seed).values():
         for row in table:
             for value in vars(row).values():
-                assert not (isinstance(value, str) and "saanjh" in value.lower()), row
+                if isinstance(value, str):
+                    assert not any(name in value.lower() for name in STORE_NAMES), row
 
 
 def test_shipping_fee_boundary() -> None:
