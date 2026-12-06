@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from support.db.transactions import require_idle_autocommit, use_read_committed
 from support.tools.context import ToolContext, ToolError, ToolFn
 from support.tools.impl import TOOLS
-from support.tools.schemas import TOOL_SPECS
+from support.tools.schemas import MODEL_TOOL_SPECS, TOOL_SPECS
 
 # Only the first two count towards two_failed (D14).
 LoggedErrorClass = Literal["not_found", "invalid_argument", "not_allowed"]
@@ -30,11 +30,17 @@ def run_tool(
     allowed: Collection[str],
     registry: Mapping[str, ToolFn] | None = None,
     message_id: int | None = None,
+    from_model: bool = True,
 ) -> dict[str, Any]:
     """Run one tool call and log it. A failed call returns {"error": <class>}.
 
     `message_id` is the log.messages row of the assistant reply that made the call (M4 plan,
     Task 2); None when there's no such row, as in the M3 tests.
+
+    `from_model` says the call came from a model, so it must also fit the schema the model
+    was shown: a model can't send two_failed (D17). Code's own calls (the handoff node, the
+    forced handoff) pass False. True is the default, so a caller that forgets gets the
+    stricter check.
 
     An unexpected exception is a bug: it's logged by its type name, then re-raised. If the
     log write fails, that error is raised too: a call that wasn't logged must not look as
@@ -42,7 +48,7 @@ def run_tool(
     """
     require_idle_autocommit(ctx.conn)
     try:
-        kwargs, error_class = _check_call(name, args, allowed)
+        kwargs, error_class = _check_call(name, args, allowed, from_model)
         if error_class is None:
             tool = (TOOLS if registry is None else registry)[name]
             with ctx.conn.transaction():
@@ -61,7 +67,7 @@ def run_tool(
 
 
 def _check_call(
-    name: str, args: Any, allowed: Collection[str]
+    name: str, args: Any, allowed: Collection[str], from_model: bool
 ) -> tuple[dict[str, Any], LoggedErrorClass | None]:
     """The tool's validated arguments, or the reason the call is refused."""
     spec = TOOL_SPECS.get(name)
@@ -72,6 +78,9 @@ def _check_call(
     if not isinstance(args, dict) or not _postgres_can_store(args):
         return {}, "invalid_argument"
     try:
+        if from_model:
+            MODEL_TOOL_SPECS[name].model_validate(args)  # refuses two_failed (D17)
+        # The full schema's values go to the tool, so it always gets a HandoffReason.
         return spec.model_validate(args).model_dump(), None
     except ValidationError:
         return {}, "invalid_argument"

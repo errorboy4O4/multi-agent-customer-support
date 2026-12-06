@@ -324,3 +324,45 @@ def test_message_id_is_logged(db2: psycopg.Connection, ctx: ToolContext) -> None
         (ctx.conversation_id,),
     ).fetchall()
     assert rows == [(message,), (None,)]
+
+
+@pytest.mark.db
+def test_model_sent_two_failed_is_invalid_argument(
+    db2: psycopg.Connection, ctx: ToolContext
+) -> None:
+    # D17: only code sets two_failed. A model call is checked against the six-code schema,
+    # and that is the default, so a caller that forgets the flag gets the stricter check.
+    args = {"reason": "two_failed", "summary": "Two lookups failed"}
+    for flags in ({}, {"from_model": True}):
+        result = run_tool(
+            ctx,
+            "create_handoff",
+            args,
+            allowed=ALL_TOOLS,
+            registry={"create_handoff": _must_not_run},
+            **flags,
+        )
+        assert result == {"error": "invalid_argument"}
+    assert _rows(db2, ctx) == [(3, "create_handoff", args, result, "invalid_argument")] * 2
+
+
+@pytest.mark.db
+def test_code_can_hand_off_two_failed(db2: psycopg.Connection, ctx: ToolContext) -> None:
+    seen: dict[str, Any] = {}
+
+    def handoff(ctx: ToolContext, **kwargs: Any) -> dict[str, Any]:
+        seen.update(kwargs)
+        return {"handoff_id": "HO-1"}
+
+    args = {"reason": "two_failed", "summary": "Routed as two_failed."}
+    result = run_tool(
+        ctx,
+        "create_handoff",
+        args,
+        allowed={"create_handoff"},
+        registry={"create_handoff": handoff},
+        from_model=False,
+    )
+    assert result == {"handoff_id": "HO-1"}
+    assert seen["reason"] is HandoffReason.TWO_FAILED
+    assert _rows(db2, ctx) == [(3, "create_handoff", args, result, None)]
