@@ -1,21 +1,29 @@
-"""Which model to call and how, for the M1 model check (D3, D8, D9).
+"""Which model to call and how: the M1 model check, the live app and the evals (D3, D8, D9).
 
 Model ID, temperature and effort come from the committed evals/model_check/models.yaml,
 so git history proves the settings were fixed before any live run (D9). Only the API
 keys come from the environment / .env, and they are only checked for presence: never
 read into a message, returned, or logged. The provider client reads them itself.
+
+The app also reads LLM_PRIMARY and LLM_FALLBACK_MODE (M4 plan, Task 1). Fallback stays
+off until the D8 switch test has run and the owner has chosen a mode (D8 addition 2).
 """
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 Provider = Literal["gemini", "groq"]
+PROVIDERS: tuple[Provider, ...] = ("gemini", "groq")  # the first is the default primary
+# off: never. new_conversations: only for a call with no assistant message in its history
+# yet. always: any call. Eval mode never falls back (D3, D8).
+FallbackMode = Literal["off", "new_conversations", "always"]
+FALLBACK_MODES: tuple[FallbackMode, ...] = ("off", "new_conversations", "always")
 # Union of the levels the two providers accept; the provider rejects any it doesn't support.
 Effort = Literal["minimal", "low", "medium", "high", "xhigh"]
 
@@ -83,3 +91,34 @@ def load_check_config(provider: Provider, settings_file: Path = MODELS_FILE) -> 
         temperature=pinned.temperature,
         effort=pinned.effort,
     )
+
+
+@dataclass(frozen=True)
+class AppLLMConfig:
+    primary: LLMConfig
+    fallback: LLMConfig | None  # None: no fallback (eval mode, or fallback_mode "off")
+    fallback_mode: FallbackMode
+    eval_mode: bool
+
+
+def _env_choice(var: str, allowed: tuple[str, ...]) -> str:
+    """The variable's value, which must be one of `allowed`; unset or blank is allowed[0]."""
+    value = os.environ.get(var, "").strip() or allowed[0]
+    if value not in allowed:
+        raise ConfigError(f"{var} must be one of {', '.join(allowed)}, not {value!r}")
+    return value
+
+
+def load_app_config(*, eval_mode: bool, settings_file: Path = MODELS_FILE) -> AppLLMConfig:
+    """The app's primary model and its fallback, the other provider (D8, D9).
+
+    The fallback's key is only required when there is a fallback.
+    """
+    load_dotenv(ENV_FILE, override=False)
+    primary = cast(Provider, _env_choice("LLM_PRIMARY", PROVIDERS))  # checked
+    mode = cast(FallbackMode, _env_choice("LLM_FALLBACK_MODE", FALLBACK_MODES))
+    primary_cfg = load_check_config(primary, settings_file)
+    if eval_mode or mode == "off":
+        return AppLLMConfig(primary_cfg, None, "off", eval_mode)
+    other: Provider = "groq" if primary == "gemini" else "gemini"
+    return AppLLMConfig(primary_cfg, load_check_config(other, settings_file), mode, eval_mode)

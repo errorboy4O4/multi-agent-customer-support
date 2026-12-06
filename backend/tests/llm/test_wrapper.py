@@ -6,7 +6,12 @@ from typing import Any
 import groq
 import httpx
 import pytest
-from langchain_core.exceptions import ModelAPIError, ModelRateLimitError
+from langchain_core.exceptions import (
+    ModelAPIError,
+    ModelConnectionError,
+    ModelRateLimitError,
+    ModelTimeoutError,
+)
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
@@ -15,7 +20,13 @@ from langchain_google_genai.chat_models import GoogleRateLimitError
 from langchain_groq import ChatGroq
 
 from support.llm.config import ConfigError, LLMConfig
-from support.llm.wrapper import CallRecord, classify_error, get_chat_model, invoke_with_record
+from support.llm.wrapper import (
+    RETRYABLE,
+    CallRecord,
+    classify_error,
+    get_chat_model,
+    invoke_with_record,
+)
 
 GEMINI = LLMConfig(provider="gemini", model="gemini-test-model", temperature=1.0, effort="low")
 MESSAGES: list[BaseMessage] = [HumanMessage("Where is my order?")]
@@ -85,6 +96,28 @@ def test_classify_real_gemini_rate_limit() -> None:
 def test_classify_langchain_model_errors() -> None:
     assert classify_error(ModelRateLimitError("x")) == "rate_limit"
     assert classify_error(ModelAPIError("x")) == "server"
+
+
+def test_model_timeout_and_connection_errors_are_classified() -> None:
+    # Neither is a ModelAPIError subclass (M1 review, item 10), and neither has an httpx
+    # exception in its chain here.
+    assert classify_error(ModelTimeoutError("slow")) == "timeout"
+    assert classify_error(ModelConnectionError("unreachable")) == "connection"
+    assert classify_error(wrapped(RuntimeError("outer"), ModelConnectionError("x"))) == "connection"
+
+
+def test_raw_connection_errors_are_classified() -> None:
+    assert classify_error(groq.APIConnectionError(request=REQUEST)) == "connection"
+    assert classify_error(httpx.ConnectError("refused")) == "connection"
+    # A timeout is still a timeout, though the SDK subclasses it from its connection error.
+    assert classify_error(groq.APITimeoutError(request=REQUEST)) == "timeout"
+    assert classify_error(httpx.ConnectTimeout("slow")) == "timeout"
+    # A bad URL is our bug, not the provider's: never retried.
+    assert classify_error(httpx.UnsupportedProtocol("ftp://x")) is None
+
+
+def test_connection_is_retryable() -> None:
+    assert "connection" in RETRYABLE
 
 
 def test_classify_follows_the_cause_chain() -> None:

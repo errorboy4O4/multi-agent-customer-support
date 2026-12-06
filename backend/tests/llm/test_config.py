@@ -3,7 +3,13 @@ from pathlib import Path
 import pytest
 
 from support.llm import config
-from support.llm.config import ConfigError, LLMConfig, load_check_config
+from support.llm.config import (
+    AppLLMConfig,
+    ConfigError,
+    LLMConfig,
+    load_app_config,
+    load_check_config,
+)
 
 KEY_VARS = ["GOOGLE_API_KEY", "GROQ_API_KEY"]
 
@@ -119,3 +125,68 @@ def test_settings_error_never_shows_the_key(
     with pytest.raises(ConfigError) as err:
         load_check_config("gemini", settings(tmp_path, "gemini:\n  model: x\n"))
     assert "SECRET" not in str(err.value)
+
+
+# --- load_app_config: the live app and the evals (M4 plan, Task 1; D8) ----------
+
+
+@pytest.fixture
+def app_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("LLM_PRIMARY", "LLM_FALLBACK_MODE"):
+        monkeypatch.delenv(name, raising=False)
+
+
+GEMINI_CFG = LLMConfig(provider="gemini", model="gemini-test-model", temperature=1.0, effort="low")
+GROQ_CFG = LLMConfig(provider="groq", model="groq-test-model", temperature=0.5, effort=None)
+
+
+@pytest.mark.usefixtures("keys", "app_env")
+def test_app_config_defaults_to_gemini_without_fallback(tmp_path: Path) -> None:
+    got = load_app_config(eval_mode=False, settings_file=settings(tmp_path, VALID))
+    assert got == AppLLMConfig(GEMINI_CFG, None, "off", eval_mode=False)
+
+
+@pytest.mark.usefixtures("keys", "app_env")
+def test_app_config_fallback_is_the_other_provider(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = settings(tmp_path, VALID)
+    monkeypatch.setenv("LLM_FALLBACK_MODE", "always")
+    assert load_app_config(eval_mode=False, settings_file=path) == AppLLMConfig(
+        GEMINI_CFG, GROQ_CFG, "always", eval_mode=False
+    )
+    monkeypatch.setenv("LLM_PRIMARY", "groq")
+    monkeypatch.setenv("LLM_FALLBACK_MODE", "new_conversations")
+    assert load_app_config(eval_mode=False, settings_file=path) == AppLLMConfig(
+        GROQ_CFG, GEMINI_CFG, "new_conversations", eval_mode=False
+    )
+
+
+@pytest.mark.usefixtures("keys", "app_env")
+def test_eval_mode_never_falls_back(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("LLM_FALLBACK_MODE", "always")
+    got = load_app_config(eval_mode=True, settings_file=settings(tmp_path, VALID))
+    assert got == AppLLMConfig(GEMINI_CFG, None, "off", eval_mode=True)
+
+
+@pytest.mark.usefixtures("keys", "app_env")
+@pytest.mark.parametrize(("var", "value"), [("LLM_PRIMARY", "claude"), ("LLM_FALLBACK_MODE", "on")])
+def test_bad_app_setting_names_the_variable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, var: str, value: str
+) -> None:
+    monkeypatch.setenv(var, value)
+    with pytest.raises(ConfigError, match=var):
+        load_app_config(eval_mode=False, settings_file=settings(tmp_path, VALID))
+
+
+@pytest.mark.usefixtures("app_env")
+def test_fallback_key_only_needed_when_used(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = settings(tmp_path, VALID)
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake-test-key")  # no Groq key
+    assert load_app_config(eval_mode=False, settings_file=path).fallback is None
+    assert load_app_config(eval_mode=True, settings_file=path).fallback is None
+    monkeypatch.setenv("LLM_FALLBACK_MODE", "always")
+    with pytest.raises(ConfigError, match="GROQ_API_KEY"):
+        load_app_config(eval_mode=False, settings_file=path)

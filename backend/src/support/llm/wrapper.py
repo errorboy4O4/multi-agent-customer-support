@@ -12,7 +12,12 @@ from typing import Any, Literal
 
 import groq
 import httpx
-from langchain_core.exceptions import ModelAPIError, ModelRateLimitError
+from langchain_core.exceptions import (
+    ModelAPIError,
+    ModelConnectionError,
+    ModelRateLimitError,
+    ModelTimeoutError,
+)
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.runnables import Runnable
@@ -21,21 +26,30 @@ from langchain_groq import ChatGroq
 
 from support.llm.config import ConfigError, LLMConfig
 
-ErrorClass = Literal["rate_limit", "server", "timeout", "tool_use_failed"]
+ErrorClass = Literal["rate_limit", "server", "timeout", "connection", "tool_use_failed"]
 # tool_use_failed is the model's failure, not the provider's (decided 26 Nov 2026, Task 8):
-# never rerun, and scored like a malformed tool call (D3).
-RETRYABLE: frozenset[ErrorClass] = frozenset({"rate_limit", "server", "timeout"})
+# never rerun, and scored like a malformed tool call (D3). connection (M4 plan, Task 1):
+# the provider couldn't be reached at all, the same kind of failure as a timeout.
+RETRYABLE: frozenset[ErrorClass] = frozenset({"rate_limit", "server", "timeout", "connection"})
 
 # google-genai can run on httpx2, a fork whose classes are not httpx subclasses.
+# Timeouts are checked first: the SDKs subclass their timeout from their connection error.
 _TIMEOUT_TYPES: tuple[type[BaseException], ...] = (
     TimeoutError,
+    ModelTimeoutError,
     httpx.TimeoutException,
     groq.APITimeoutError,
+)
+_CONNECTION_TYPES: tuple[type[BaseException], ...] = (
+    ModelConnectionError,
+    httpx.NetworkError,  # connect, read, write, close; not our own bad-URL errors
+    groq.APIConnectionError,
 )
 try:
     import httpx2
 
     _TIMEOUT_TYPES += (httpx2.TimeoutException,)
+    _CONNECTION_TYPES += (httpx2.NetworkError,)
 except ImportError:  # pragma: no cover - depends on google-genai's own dependencies
     pass
 
@@ -124,6 +138,8 @@ def classify_error(exc: BaseException) -> ErrorClass | None:
             return "server"
         if isinstance(link, _TIMEOUT_TYPES):
             return "timeout"
+        if isinstance(link, _CONNECTION_TYPES):
+            return "connection"
         status = _status(link)
         if status == 429:
             return "rate_limit"
