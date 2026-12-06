@@ -430,6 +430,19 @@ Options considered (for the decisions log):
 
 ---
 
+## D17. The model is offered six handoff reasons; only code sets two_failed (decided 6 Dec 2026, M4 plan decision 8)
+
+- **The problem:** `create_handoff`'s schema, as M1 measured it, lists all seven reason codes, `two_failed` included. D14 says code sets `two_failed` when the handoff is forced. A model that chose it on its own would put a code-only label on a handoff that no counter produced, and M5's tests check the reason code (M1 review, item 11).
+- **Decision:** the schema bound to the model lists six codes: angry, damaged, technical, complaint, cancellation and human_requested. Code keeps all seven, so the forced handoff and the handoff node can still use `two_failed`. A model call that sends `two_failed` is refused as `invalid_argument`. D7's and D14's texts stay unchanged.
+- **Re-measuring:** M1's results stay a record of the seven-code schema. M5's run on the real graph measures the six-code schema, which is the measurement this change needs. No other tool schema or description changes (D9).
+
+Options considered (for the decisions log):
+- **A. Six codes for the model, seven in code: chosen.**
+- B. Keep the seven codes and refuse a model-sent `two_failed`. No schema change, but the model is offered a value that is always refused, and each refusal counts towards two_failed. Rejected.
+- C. Leave it as it is. No change, but a handoff can carry the wrong label. Rejected.
+
+---
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.
