@@ -29,8 +29,12 @@ def run_tool(
     *,
     allowed: Collection[str],
     registry: Mapping[str, ToolFn] | None = None,
+    message_id: int | None = None,
 ) -> dict[str, Any]:
     """Run one tool call and log it. A failed call returns {"error": <class>}.
+
+    `message_id` is the log.messages row of the assistant reply that made the call (M4 plan,
+    Task 2); None when there's no such row, as in the M3 tests.
 
     An unexpected exception is a bug: it's logged by its type name, then re-raised. If the
     log write fails, that error is raised too: a call that wasn't logged must not look as
@@ -50,9 +54,9 @@ def run_tool(
         error_class = exc.error_class
         result = {"error": error_class}
     except Exception as exc:
-        _log_call(ctx, name, args, {"exception": type(exc).__name__}, None)
+        _log_call(ctx, name, args, {"exception": type(exc).__name__}, None, message_id)
         raise
-    _log_call(ctx, name, args, result, error_class)
+    _log_call(ctx, name, args, result, error_class, message_id)
     return result
 
 
@@ -89,6 +93,7 @@ def _log_call(
     args: Any,
     result: dict[str, Any],
     error_class: LoggedErrorClass | None,
+    message_id: int | None,
 ) -> None:
     # Garbled arguments are kept, not dropped: anything that isn't a storable JSON object
     # or string is logged as a JSON string of its ascii() form (M2 carry-forward 5).
@@ -96,7 +101,7 @@ def _log_call(
     with ctx.conn.transaction():
         ctx.conn.execute(
             "INSERT INTO log.tool_calls (conversation_id, turn, tool_name, args, result,"
-            " error_class) VALUES (%s, %s, %s, %s, %s, %s)",
+            " error_class, message_id) VALUES (%s, %s, %s, %s, %s, %s, %s)",
             (
                 ctx.conversation_id,
                 ctx.turn,
@@ -104,5 +109,6 @@ def _log_call(
                 Jsonb(args if storable else ascii(args)),
                 Jsonb(result),
                 error_class,
+                message_id,
             ),
         )

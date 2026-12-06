@@ -13,6 +13,7 @@ import psycopg
 import pytest
 
 from support.db.conversations import Architecture
+from support.db.messages import Agent, Role
 from support.domain import Category, OrderStatus, PaymentMethod, RefundMethod
 from support.llm.wrapper import ErrorClass
 from support.tools.dispatch import LoggedErrorClass
@@ -35,6 +36,8 @@ CHECKS: dict[tuple[str, str], set[str]] = {
     ("log", "llm_calls_error_class_check"): set(get_args(ErrorClass)),
     ("log", "tool_calls_error_class_check"): set(get_args(LoggedErrorClass)),
     ("log", "conversations_architecture_check"): set(get_args(Architecture)),
+    ("log", "messages_role_check"): set(get_args(Role)),
+    ("log", "messages_agent_check"): set(get_args(Agent)),
 }
 
 

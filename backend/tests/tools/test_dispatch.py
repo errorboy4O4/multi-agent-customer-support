@@ -18,6 +18,7 @@ from psycopg import errors
 
 from support.db.connection import connect
 from support.db.conversations import create_conversation
+from support.db.messages import MessageRow, append_message
 from support.seed.build import STORE_NOW
 from support.tools.context import ToolContext, ToolError
 from support.tools.dispatch import run_tool
@@ -307,3 +308,19 @@ def test_dispatch_imports_no_llm_code() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == ""
+
+
+def test_message_id_is_logged(db2: psycopg.Connection, ctx: ToolContext) -> None:
+    # A model's call links to the assistant message that made it; a call code made has none
+    # (M4 plan, Task 2).
+    message = append_message(
+        ctx.conn, ctx.conversation_id, MessageRow("assistant", "", agent="orders")
+    )
+    registry = {"list_my_orders": _empty}
+    run_tool(ctx, "list_my_orders", {}, allowed=ALL_TOOLS, registry=registry, message_id=message)
+    run_tool(ctx, "list_my_orders", {}, allowed=ALL_TOOLS, registry=registry)
+    rows = db2.execute(
+        "SELECT message_id FROM log.tool_calls WHERE conversation_id = %s ORDER BY id",
+        (ctx.conversation_id,),
+    ).fetchall()
+    assert rows == [(message,), (None,)]
