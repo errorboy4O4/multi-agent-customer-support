@@ -1,0 +1,296 @@
+"""The graph's nodes: the agent step, the tool runner and the gate (D6, D14; M4 plan, Task 4).
+
+A turn runs agent_step, then run_tools, then agent_step again, until agent_step sets a
+reply. The gate runs first and can end the turn before any agent speaks. Every message is
+saved to log.messages as it's produced, so a turn that crashes still leaves its log.
+
+Nodes never name a provider (D8 tightening 1): they call the ChatClient they're given.
+`support.llm.client` loads the provider packages, so it's imported for type checking only.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
+
+import psycopg
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages.tool import tool_call
+
+from support.agents.failures import failed_turns, open_handoff
+from support.agents.memory import to_row
+from support.agents.spec import ALLOWED, load_prompt
+from support.db.messages import Agent, append_message
+from support.tools.context import ToolContext
+from support.tools.dispatch import run_tool
+from support.tools.schemas import HandoffReason, as_langchain_tools
+
+if TYPE_CHECKING:
+    from support.llm.client import ChatClient
+
+# Decision 4: at most 6 model calls per agent per customer turn; LangGraph's recursion
+# limit is a backstop for a bug in the graph's edges.
+MAX_MODEL_CALLS_PER_TURN = 6
+RECURSION_LIMIT = 20
+
+# Decision 10: a code-written handoff summary keeps the newest 1,000 characters.
+CODE_SUMMARY_CHARS = 1000
+
+Outcome = Literal["replied", "handoff", "step_limit", "provider_error", "closed"]
+Specialist = Literal["orders", "refunds", "single"]
+
+# Decision 10, wording approved by the owner on 7 Dec 2026 (M4 plan, Task 3 Step 3).
+FIXED_REPLIES: dict[str, str] = {
+    "handoff": "I've passed this to our support team (reference {handoff_id})."
+    " A person will get back to you here.",
+    "two_failed": "I couldn't sort this out here, so I've passed it to our support team"
+    " (reference {handoff_id}). A person will get back to you here.",
+    "closed": "This conversation is with our support team now (reference {handoff_id})."
+    " A person will reply here.",
+    "step_limit": "Sorry, I couldn't finish that. Please try again, or ask to talk to a person.",
+    "provider_error": "Sorry, something went wrong on our side. Please try again in a minute.",
+    "empty": "Sorry, I don't have an answer for that. Could you ask again in a different way?",
+}
+
+
+@dataclass(frozen=True)
+class PendingCall:
+    """One call from the last assistant message, waiting for run_tools."""
+
+    call_id: str  # the ID its ToolMessage answers; unique within the message
+    name: Any  # the raw name and arguments, as the model sent them: run_tool logs these
+    args: Any
+    shown_name: str  # the name on the call in the kept message
+    message_id: int  # the log.messages row of the assistant message
+
+
+class TurnState(TypedDict):
+    messages: list[BaseMessage]  # the history the model sees; the system prompt is added per call
+    agent: Agent | None
+    model_calls: int  # this agent's calls in this turn (decision 4)
+    outcome: Outcome | None
+    reply: str | None  # set when the turn ends: what the customer sees
+    pending: list[PendingCall]
+
+
+@dataclass(frozen=True)
+class TurnDeps:
+    conn: psycopg.Connection
+    client: ChatClient
+    customer_id: int
+    conversation_id: int
+    turn: int
+    now: datetime  # the store clock (M3 decision 1)
+
+
+def new_turn_state(messages: Sequence[BaseMessage]) -> TurnState:
+    return TurnState(
+        messages=list(messages), agent=None, model_calls=0, outcome=None, reply=None, pending=[]
+    )
+
+
+def agent_step(deps: TurnDeps, state: TurnState, agent: Specialist) -> dict[str, Any]:
+    """One model call with the agent's prompt and allowed tools.
+
+    Ends the turn (sets `reply`) on a reply with no tool calls, at the step limit, or on a
+    provider error. After a handoff the call has no tools: the model only writes the reply.
+    """
+    calls = state["model_calls"]
+    handed_off = state["outcome"] == "handoff"
+    if calls >= MAX_MODEL_CALLS_PER_TURN:  # strict: never a 7th call, even after a handoff
+        if handed_off:
+            return _finish(deps, state, agent, "handoff", _handoff_reply(deps, "handoff"))
+        return _finish(deps, state, agent, "step_limit", FIXED_REPLIES["step_limit"])
+    tools = [] if handed_off else as_langchain_tools(ALLOWED[agent])
+    prompt = SystemMessage(load_prompt(agent).text)
+    result = deps.client.invoke([prompt, *state["messages"]], tools)
+    counted: dict[str, Any] = {"agent": agent, "model_calls": calls + 1}
+    message = result.message
+    if message is None:
+        if handed_off:  # the handoff stands; only the model's reply failed
+            return counted | _finish(deps, state, agent, "handoff", _handoff_reply(deps, "handoff"))
+        return counted | _finish(
+            deps, state, agent, "provider_error", FIXED_REPLIES["provider_error"]
+        )
+    if handed_off or not (message.tool_calls or message.invalid_tool_calls):
+        text = message.text.strip()
+        if handed_off:
+            return counted | _finish(
+                deps, state, agent, "handoff", text or _handoff_reply(deps, "handoff")
+            )
+        return counted | _finish(deps, state, agent, "replied", text or FIXED_REPLIES["empty"])
+    kept, pending = _save_calls(deps, message, agent, f"{deps.turn}-{calls + 1}")
+    return counted | {"messages": [*state["messages"], kept], "pending": pending}
+
+
+def run_tools(deps: TurnDeps, state: TurnState) -> dict[str, Any]:
+    """Run the last assistant message's calls one after another, in the model's order.
+
+    Each result is saved as a ToolMessage. A create_handoff that succeeds sets the outcome
+    to `handoff`; the agent's next step only writes the reply.
+    """
+    agent = state["agent"]
+    assert agent is not None, "run_tools runs only after an agent step"
+    messages = list(state["messages"])
+    outcome = state["outcome"]
+    for call in state["pending"]:
+        # After a handoff a human owns the conversation (decision 9): any later call in the
+        # same message is refused as not_allowed, still logged and answered.
+        allowed = frozenset() if outcome == "handoff" else ALLOWED[agent]
+        result = run_tool(
+            _ctx(deps),
+            _tool_name(call.name),
+            call.args,
+            allowed=allowed,
+            message_id=call.message_id,
+        )
+        messages.append(_answer(deps, call, result, agent))
+        if _tool_name(call.name) == "create_handoff" and "error" not in result:
+            outcome = "handoff"
+    return {"messages": messages, "pending": [], "outcome": outcome}
+
+
+def gate(deps: TurnDeps, state: TurnState) -> dict[str, Any]:
+    """Before any agent: a closed conversation gets the fixed reply with no model call
+    (decision 9); two failed turns get the forced handoff (D14, decisions 5 and 6)."""
+    handoff_id = open_handoff(deps.conn, deps.conversation_id)
+    if handoff_id is not None:
+        reply = FIXED_REPLIES["closed"].format(handoff_id=handoff_id)
+        return _finish(deps, state, "gate", "closed", reply)
+    if failed_turns(deps.conn, deps.conversation_id) < 2:
+        return {}
+    return _forced_handoff(deps, state)
+
+
+def code_handoff(deps: TurnDeps, messages: Sequence[BaseMessage], reason: HandoffReason) -> str:
+    """create_handoff made by code, with a code-written summary (decision 10). Returns the
+    handoff's ID. It goes through run_tool, so it's checked and logged like any call."""
+    said = "\n".join(m.text for m in messages if isinstance(m, HumanMessage))
+    summary = f"Routed as {reason.value}. Customer said: {said[-CODE_SUMMARY_CHARS:]}"
+    result = run_tool(
+        _ctx(deps),
+        "create_handoff",
+        {"reason": reason.value, "summary": summary},
+        allowed={"create_handoff"},
+        from_model=False,
+    )
+    if "error" in result:
+        raise RuntimeError(f"code's own handoff failed: {result['error']}")
+    return str(result["handoff_id"])
+
+
+def _forced_handoff(deps: TurnDeps, state: TurnState) -> dict[str, Any]:
+    """The model must call create_handoff; code sets the reason to two_failed (D14).
+
+    If the model makes no usable call, or its call fails, or the provider fails, code makes
+    the handoff itself (decision 6). The baseline's prompt is used in both architectures, so
+    the forced handoff is the same in both (D14).
+    """
+    prompt = SystemMessage(load_prompt("single").text)
+    tools = as_langchain_tools(["create_handoff"])
+    result = deps.client.invoke([prompt, *state["messages"]], tools, force="create_handoff")
+    messages = list(state["messages"])
+    handoff_id: str | None = None
+    message = result.message
+    if message is not None and (message.tool_calls or message.invalid_tool_calls):
+        kept, pending = _save_calls(deps, message, "gate", f"{deps.turn}-gate")
+        messages.append(kept)
+        for call in pending:
+            name, args, from_model = _tool_name(call.name), call.args, True
+            if handoff_id is None and name == "create_handoff" and isinstance(args, dict):
+                # The model's summary, code's reason: the model's own reason is not used.
+                args, from_model = {"reason": "two_failed", "summary": args.get("summary")}, False
+            done = run_tool(
+                _ctx(deps),
+                name,
+                args,
+                allowed=ALLOWED["gate"] if handoff_id is None else frozenset(),
+                message_id=call.message_id,
+                from_model=from_model,
+            )
+            messages.append(_answer(deps, call, done, "gate"))
+            if not from_model and "error" not in done:
+                handoff_id = str(done["handoff_id"])
+    if handoff_id is None:
+        handoff_id = code_handoff(deps, state["messages"], HandoffReason.TWO_FAILED)
+    reply = FIXED_REPLIES["two_failed"].format(handoff_id=handoff_id)
+    return _finish(deps, {**state, "messages": messages}, "gate", "handoff", reply)
+
+
+def _save_calls(
+    deps: TurnDeps, reply: AIMessage, agent: Agent, tag: str
+) -> tuple[AIMessage, list[PendingCall]]:
+    """Save a reply with tool calls; return it as kept in the state, and its calls to run.
+
+    Every call gets its own ToolMessage, so the kept message has one valid-shaped call per
+    call made, each with a unique ID (M1 review item 3). A missing or repeated ID gets a
+    generated one; an invalid call becomes a call with `{}` arguments, and its raw name and
+    arguments go to run_tool, which logs them. The row keeps the invalid calls as received
+    (M1 review item 2); the kept message drops them, so no provider sees an ID-less call.
+    The reply is copied, not rebuilt, so provider data such as Gemini's thought signatures
+    stays with it.
+    """
+    calls: list[Any] = []
+    raw: list[tuple[str, Any, Any, str]] = []
+    used: set[str] = set()
+    for i, c in enumerate(reply.tool_calls):
+        call_id = c["id"] if c["id"] and c["id"] not in used else f"call-{tag}-{i}"
+        used.add(call_id)
+        calls.append(tool_call(name=c["name"], args=c["args"], id=call_id))
+        raw.append((call_id, c["name"], c["args"], c["name"]))
+    for i, c in enumerate(reply.invalid_tool_calls):
+        call_id = f"invalid-{tag}-{i}"
+        name = c.get("name")
+        shown = name if isinstance(name, str) and name else "unknown_tool"
+        calls.append(tool_call(name=shown, args={}, id=call_id))
+        raw.append((call_id, name, c.get("args"), shown))
+    kept = reply.model_copy(update={"tool_calls": calls, "invalid_tool_calls": []})
+    logged = kept.model_copy(update={"invalid_tool_calls": reply.invalid_tool_calls})
+    message_id = _save(deps, logged, agent)
+    return kept, [PendingCall(i, n, a, s, message_id) for i, n, a, s in raw]
+
+
+def _answer(deps: TurnDeps, call: PendingCall, result: dict[str, Any], agent: Agent) -> ToolMessage:
+    answer = ToolMessage(
+        json.dumps(result, ensure_ascii=False), tool_call_id=call.call_id, name=call.shown_name
+    )
+    _save(deps, answer, agent)
+    return answer
+
+
+def _finish(
+    deps: TurnDeps, state: TurnState, agent: Agent, outcome: Outcome, text: str
+) -> dict[str, Any]:
+    """End the turn with this reply, saved as the customer sees it."""
+    reply = AIMessage(text)
+    _save(deps, reply, agent)
+    return {
+        "messages": [*state["messages"], reply],
+        "outcome": outcome,
+        "reply": text,
+        "pending": [],
+    }
+
+
+def _handoff_reply(deps: TurnDeps, key: str) -> str:
+    handoff_id = open_handoff(deps.conn, deps.conversation_id)
+    assert handoff_id is not None, "a handoff reply needs a handoff"
+    return FIXED_REPLIES[key].format(handoff_id=handoff_id)
+
+
+def _tool_name(name: Any) -> str:
+    """A tool name as text (M3 Minor 3): None is "", anything else that isn't text is str()."""
+    if isinstance(name, str):
+        return name
+    return "" if name is None else str(name)
+
+
+def _save(deps: TurnDeps, message: BaseMessage, agent: Agent) -> int:
+    return append_message(deps.conn, deps.conversation_id, to_row(message, agent))
+
+
+def _ctx(deps: TurnDeps) -> ToolContext:
+    return ToolContext(deps.conn, deps.customer_id, deps.conversation_id, deps.turn, deps.now)

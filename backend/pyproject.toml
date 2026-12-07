@@ -10,6 +10,7 @@ dependencies = [
     "langchain-core>=1.8.5",
     "langchain-google-genai>=4.5.3",
     "langchain-groq>=1.2.1",
+    "langgraph==1.2.25",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",

@@ -34,6 +34,10 @@ def run_tool(
 ) -> dict[str, Any]:
     """Run one tool call and log it. A failed call returns {"error": <class>}.
 
+    One call at a time per connection: when a model asks for several calls at once, the
+    graph runs them one after another on the turn's connection, in the order the model
+    gave them (M3 Important 2), so the log's order never depends on timing.
+
     `message_id` is the log.messages row of the assistant reply that made the call (M4 plan,
     Task 2); None when there's no such row, as in the M3 tests.
 
