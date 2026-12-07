@@ -1,7 +1,9 @@
-"""The graph's nodes: the agent step, the tool runner and the gate (D6, D14; M4 plan, Task 4).
+"""The graph's nodes: the agent step, the tool runner, the gate, the router and the handoff
+node (D6, D7, D14; M4 plan, Tasks 4 and 5).
 
 A turn runs agent_step, then run_tools, then agent_step again, until agent_step sets a
-reply. The gate runs first and can end the turn before any agent speaks. Every message is
+reply. The gate runs first and can end the turn before any agent speaks. In the router
+graph the router picks the agent, or the handoff node ends the turn. Every message is
 saved to log.messages as it's produced, so a turn that crashes still leaves its log.
 
 Nodes never name a provider (D8 tightening 1): they call the ChatClient they're given.
@@ -11,14 +13,16 @@ Nodes never name a provider (D8 tightening 1): they call the ChatClient they're 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, get_args
 
 import psycopg
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.messages.tool import tool_call
+from langchain_core.tools import BaseTool
 
 from support.agents.failures import failed_turns, open_handoff
 from support.agents.memory import to_row
@@ -29,7 +33,7 @@ from support.tools.dispatch import run_tool
 from support.tools.schemas import HandoffReason, as_langchain_tools
 
 if TYPE_CHECKING:
-    from support.llm.client import ChatClient
+    from support.llm.client import Reply
 
 # Decision 4: at most 6 model calls per agent per customer turn; LangGraph's recursion
 # limit is a backstop for a bug in the graph's edges.
@@ -41,6 +45,8 @@ CODE_SUMMARY_CHARS = 1000
 
 Outcome = Literal["replied", "handoff", "step_limit", "provider_error", "closed"]
 Specialist = Literal["orders", "refunds", "single"]
+# The router's labels (decision 1). The last three go to the handoff node, as the reason.
+Route = Literal["orders", "refunds", "technical", "complaint", "human_requested"]
 
 # Decision 10, wording approved by the owner on 7 Dec 2026 (M4 plan, Task 3 Step 3).
 FIXED_REPLIES: dict[str, str] = {
@@ -74,12 +80,25 @@ class TurnState(TypedDict):
     outcome: Outcome | None
     reply: str | None  # set when the turn ends: what the customer sees
     pending: list[PendingCall]
+    route: Route | None  # the router's pick; None in the single-agent graph
+
+
+class ModelClient(Protocol):
+    """What the nodes need from support.llm.client.ChatClient: one model call."""
+
+    def invoke(
+        self,
+        messages: Sequence[BaseMessage],
+        tools: Sequence[BaseTool],
+        *,
+        force: str | None = None,
+    ) -> Reply: ...
 
 
 @dataclass(frozen=True)
 class TurnDeps:
     conn: psycopg.Connection
-    client: ChatClient
+    client: ModelClient
     customer_id: int
     conversation_id: int
     turn: int
@@ -88,8 +107,48 @@ class TurnDeps:
 
 def new_turn_state(messages: Sequence[BaseMessage]) -> TurnState:
     return TurnState(
-        messages=list(messages), agent=None, model_calls=0, outcome=None, reply=None, pending=[]
+        messages=list(messages),
+        agent=None,
+        model_calls=0,
+        outcome=None,
+        reply=None,
+        pending=[],
+        route=None,
     )
+
+
+def route_from_text(text: str) -> Route:
+    """The router's label (decision 1): exactly one distinct label word is the route; none
+    or several means `orders`, whose tools move no money and which can hand off."""
+    words = set(re.findall(r"[a-z_]+", text.lower()))
+    found = [route for route in get_args(Route) if route in words]
+    return found[0] if len(found) == 1 else "orders"
+
+
+def router_step(deps: TurnDeps, state: TurnState) -> dict[str, Any]:
+    """One model call with no tools; it sees only the customer's and the assistant's text.
+
+    The raw reply is saved as a system row, so a wrong route can be traced. A provider
+    error ends the turn. The router's call isn't counted in `model_calls` (decision 4).
+    """
+    history = [m for m in map(_text_only, state["messages"]) if m is not None]
+    prompt = SystemMessage(load_prompt("router").text)
+    result = deps.client.invoke([prompt, *history], [])
+    if result.message is None:
+        return _finish(deps, state, "router", "provider_error", FIXED_REPLIES["provider_error"])
+    raw = result.message.text
+    _save(deps, SystemMessage(raw), "router")
+    return {"route": route_from_text(raw)}
+
+
+def handoff_step(deps: TurnDeps, state: TurnState) -> dict[str, Any]:
+    """The router's technical, complaint and human_requested routes: code makes the handoff,
+    with the route as its reason, and the customer gets the fixed reply (decision 10)."""
+    route = state["route"]
+    assert route in ("technical", "complaint", "human_requested"), route
+    handoff_id = code_handoff(deps, state["messages"], HandoffReason(route))
+    reply = FIXED_REPLIES["handoff"].format(handoff_id=handoff_id)
+    return _finish(deps, state, "handoff", "handoff", reply)
 
 
 def agent_step(deps: TurnDeps, state: TurnState, agent: Specialist) -> dict[str, Any]:
@@ -268,11 +327,21 @@ def _finish(
     reply = AIMessage(text)
     _save(deps, reply, agent)
     return {
+        "agent": agent,
         "messages": [*state["messages"], reply],
         "outcome": outcome,
         "reply": text,
         "pending": [],
     }
+
+
+def _text_only(message: BaseMessage) -> BaseMessage | None:
+    """The router's view of a message: customer text and assistant text, nothing else."""
+    if isinstance(message, HumanMessage):
+        return message
+    if isinstance(message, AIMessage) and message.text.strip():
+        return AIMessage(message.text)
+    return None
 
 
 def _handoff_reply(deps: TurnDeps, key: str) -> str:

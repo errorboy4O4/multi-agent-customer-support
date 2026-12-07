@@ -1,0 +1,140 @@
+"""One customer turn (M4 plan, Task 5). M5's eval harness and M6's API both call run_turn.
+
+It checks the conversation belongs to the customer, saves the customer's message, reloads
+the whole history from log.messages (D6 tightening 3), runs the conversation's graph, and
+writes every model request to log.llm_calls (D8).
+"""
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+import psycopg
+from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.tools import BaseTool
+from langgraph.errors import GraphRecursionError
+
+from support.agents.graphs import build_graph
+from support.agents.memory import to_messages, to_row
+from support.agents.nodes import (
+    FIXED_REPLIES,
+    RECURSION_LIMIT,
+    Outcome,
+    TurnDeps,
+    TurnState,
+    new_turn_state,
+)
+from support.db.conversations import Architecture
+from support.db.llm_log import insert_llm_call
+from support.db.messages import Agent, MessageRow, append_message, conversation_info, load_messages
+from support.llm.client import ChatClient, Reply
+
+
+@dataclass(frozen=True)
+class TurnResult:
+    reply: str  # what the customer sees
+    outcome: Outcome
+    turn: int
+    agent: Agent | None  # the node that wrote the reply
+
+
+def run_turn(
+    conn: psycopg.Connection,
+    client: ChatClient,
+    *,
+    conversation_id: int,
+    customer_id: int,
+    text: str,
+    now: datetime,
+) -> TurnResult:
+    """Run one customer turn. Every check happens before anything is saved or a model runs.
+
+    Raises PermissionError if the conversation isn't this customer's (or doesn't exist),
+    and ValueError for a blank message or a conversation with no architecture.
+    """
+    info = conversation_info(conn, conversation_id)
+    if info is None or info[0] != customer_id:
+        raise PermissionError("no such conversation for this customer")
+    architecture = info[1]
+    if architecture is None:
+        raise ValueError("the conversation has no architecture")
+    if not text.strip():
+        raise ValueError("a blank message")
+
+    turn = _customer_turns(conn, conversation_id) + 1
+    append_message(conn, conversation_id, to_row(HumanMessage(text), None))
+    history = to_messages(load_messages(conn, conversation_id))
+    logged = _LoggedClient(client, conn, conversation_id)
+    deps = TurnDeps(conn, logged, customer_id, conversation_id, turn, now)
+    graph = build_graph(architecture, deps)
+    try:
+        final: TurnState = graph.invoke(  # pyright: ignore[reportAssignmentType]
+            new_turn_state(history), {"recursion_limit": RECURSION_LIMIT}
+        )
+    except GraphRecursionError:  # a bug in the edges: the backstop (decision 4)
+        return _end_at_recursion(conn, conversation_id, architecture, turn)
+    reply, outcome = final["reply"], final["outcome"]
+    assert reply is not None and outcome is not None, "a graph run always ends with a reply"
+    return TurnResult(reply, outcome, turn, final["agent"])
+
+
+class _LoggedClient:
+    """The ChatClient, with every request it made written to log.llm_calls, fallbacks
+    included. The conversation comes from run_turn, so a row can't be logged to another."""
+
+    def __init__(self, client: ChatClient, conn: psycopg.Connection, conversation_id: int):
+        self._client = client
+        self._conn = conn
+        self._conversation_id = conversation_id
+
+    def invoke(
+        self,
+        messages: Sequence[BaseMessage],
+        tools: Sequence[BaseTool],
+        *,
+        force: str | None = None,
+    ) -> Reply:
+        reply = self._client.invoke(messages, tools, force=force)
+        for record in reply.records:
+            insert_llm_call(self._conn, record, self._conversation_id)
+        return reply
+
+
+def _customer_turns(conn: psycopg.Connection, conversation_id: int) -> int:
+    row = conn.execute(
+        "SELECT count(*) FROM log.messages WHERE conversation_id = %s AND role = 'user'",
+        (conversation_id,),
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def _end_at_recursion(
+    conn: psycopg.Connection, conversation_id: int, architecture: Architecture, turn: int
+) -> TurnResult:
+    """End the turn as step_limit from what's already saved: the graph's state is lost.
+
+    The graph can stop between an agent's calls and their results, so each call of the
+    last assistant message that has no result gets one saying it didn't run. Otherwise the
+    next turn's history would have an unanswered call, which a provider refuses.
+    """
+    rows = load_messages(conn, conversation_id)
+    agent: Agent = "router" if architecture == "router" else "single"
+    for row in reversed(rows):  # the node that was running saved the last row
+        if row.agent is not None:
+            agent = row.agent
+            break
+    last = max((i for i, r in enumerate(rows) if r.role == "assistant"), default=None)
+    if last is not None:
+        answered = {r.tool_call_id for r in rows[last + 1 :] if r.role == "tool"}
+        for call in rows[last].tool_calls or []:
+            if call.get("type") == "tool_call" and call["id"] not in answered:
+                not_run = json.dumps({"error": "not_run"})
+                row = MessageRow(
+                    "tool", not_run, tool_call_id=call["id"], tool_name=call["name"], agent=agent
+                )
+                append_message(conn, conversation_id, row)
+    text = FIXED_REPLIES["step_limit"]
+    append_message(conn, conversation_id, MessageRow("assistant", text, agent=agent))
+    return TurnResult(text, "step_limit", turn, agent)
