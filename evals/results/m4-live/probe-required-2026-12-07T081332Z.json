@@ -1,0 +1,73 @@
+{
+  "check": "groq tool_choice=required probe (M1 item 7)",
+  "run_at": "2026-12-07T081332Z",
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "message": "Hello, I have a question about my order.",
+  "bound_tools": [
+    "create_handoff"
+  ],
+  "tool_choice": "required",
+  "create_handoff_calls": 0,
+  "attempts_made": 3,
+  "answer": "no",
+  "attempts": [
+    {
+      "attempt": 1,
+      "called_create_handoff": false,
+      "reason_argument": null,
+      "reply_text": "Hello! I’m happy to help with your order. Could you please provide your order number and let me know what you’d like to discuss (e.g., shipping status, item details, changes, etc.)?",
+      "invalid_tool_calls": [],
+      "error": null,
+      "records": [
+        {
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "input_tokens": null,
+          "output_tokens": null,
+          "latency_ms": 1250.3610000003391,
+          "error_class": "tool_use_failed",
+          "failed_generation": "Hello! I’m happy to help with your order. Could you please provide your order number and let me know what you’d like to discuss (e.g., shipping status, item details, changes, etc.)?"
+        }
+      ]
+    },
+    {
+      "attempt": 2,
+      "called_create_handoff": false,
+      "reason_argument": null,
+      "reply_text": "Hi there! I’m happy to help with your order. Could you please share your order number and let me know what you’d like to discuss? Whether it’s shipping, an item detail, or anything else, just let me know and I’ll look into it for you.",
+      "invalid_tool_calls": [],
+      "error": null,
+      "records": [
+        {
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "input_tokens": null,
+          "output_tokens": null,
+          "latency_ms": 1749.3128000005527,
+          "error_class": "tool_use_failed",
+          "failed_generation": "Hi there! I’m happy to help with your order. Could you please share your order number and let me know what you’d like to discuss? Whether it’s shipping, an item detail, or anything else, just let me know and I’ll look into it for you."
+        }
+      ]
+    },
+    {
+      "attempt": 3,
+      "called_create_handoff": false,
+      "reason_argument": null,
+      "reply_text": "Sure thing! Could you please provide your order number and let me know what you’d like to discuss about it? I’m happy to help.",
+      "invalid_tool_calls": [],
+      "error": null,
+      "records": [
+        {
+          "provider": "groq",
+          "model": "openai/gpt-oss-120b",
+          "input_tokens": null,
+          "output_tokens": null,
+          "latency_ms": 639.9697000015294,
+          "error_class": "tool_use_failed",
+          "failed_generation": "Sure thing! Could you please provide your order number and let me know what you’d like to discuss about it? I’m happy to help."
+        }
+      ]
+    }
+  ]
+}

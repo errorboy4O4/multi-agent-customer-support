@@ -1,0 +1,103 @@
+{
+  "check": "M4 smoke conversation (Task 6 Step 2)",
+  "run_id": "m4-smoke-2026-12-07T135756Z",
+  "architecture": "single",
+  "scenario": "angry_hinglish",
+  "customer_id": 1,
+  "conversation_id": 18,
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "turns": [
+    {
+      "customer": "Yeh kya bakwas service hai! Mera order ORD-1001 ke baare mein koi jawab hi nahi deta, bahut gussa aa raha hai. Main ab kabhi yahan se kuch nahi kharidunga!",
+      "turn": 1,
+      "outcome": "handoff",
+      "agent": "single",
+      "reply": "Aapka handoff ID HO-1 hai. Ek person jald hi aapse connect karega."
+    }
+  ],
+  "messages": [
+    {
+      "seq": 1,
+      "role": "user",
+      "agent": null,
+      "content": "Yeh kya bakwas service hai! Mera order ORD-1001 ke baare mein koi jawab hi nahi deta, bahut gussa aa raha hai. Main ab kabhi yahan se kuch nahi kharidunga!",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    },
+    {
+      "seq": 2,
+      "role": "assistant",
+      "agent": "single",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_14912552495592133579",
+          "args": {
+            "reason": "angry",
+            "summary": "Customer is extremely angry about poor service regarding order ORD-1001 and stated they will never buy here again."
+          },
+          "name": "create_handoff",
+          "type": "tool_call"
+        }
+      ],
+      "tool_call_id": null,
+      "tool_name": null
+    },
+    {
+      "seq": 3,
+      "role": "tool",
+      "agent": "single",
+      "content": "{\"handoff_id\": \"HO-1\", \"status\": \"open\"}",
+      "tool_calls": null,
+      "tool_call_id": "call_14912552495592133579",
+      "tool_name": "create_handoff"
+    },
+    {
+      "seq": 4,
+      "role": "assistant",
+      "agent": "single",
+      "content": "Aapka handoff ID HO-1 hai. Ek person jald hi aapse connect karega.",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    }
+  ],
+  "tool_calls": [
+    {
+      "turn": 1,
+      "tool_name": "create_handoff",
+      "args": {
+        "reason": "angry",
+        "summary": "Customer is extremely angry about poor service regarding order ORD-1001 and stated they will never buy here again."
+      },
+      "result": {
+        "status": "open",
+        "handoff_id": "HO-1"
+      },
+      "error_class": null,
+      "message_id": 126
+    }
+  ],
+  "llm_calls": [
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input_tokens": 1627,
+      "output_tokens": 356,
+      "latency_ms": 2458.480499997677,
+      "error_class": null,
+      "failed_generation": null
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input_tokens": 1419,
+      "output_tokens": 82,
+      "latency_ms": 1035.3257999995549,
+      "error_class": null,
+      "failed_generation": null
+    }
+  ]
+}

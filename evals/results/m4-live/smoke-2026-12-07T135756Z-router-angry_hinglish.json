@@ -1,0 +1,69 @@
+{
+  "check": "M4 smoke conversation (Task 6 Step 2)",
+  "run_id": "m4-smoke-2026-12-07T135756Z",
+  "architecture": "router",
+  "scenario": "angry_hinglish",
+  "customer_id": 1,
+  "conversation_id": 14,
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "turns": [
+    {
+      "customer": "Yeh kya bakwas service hai! Mera order ORD-1001 ke baare mein koi jawab hi nahi deta, bahut gussa aa raha hai. Main ab kabhi yahan se kuch nahi kharidunga!",
+      "turn": 1,
+      "outcome": "provider_error",
+      "agent": "orders",
+      "reply": "Sorry, something went wrong on our side. Please try again in a minute."
+    }
+  ],
+  "messages": [
+    {
+      "seq": 1,
+      "role": "user",
+      "agent": null,
+      "content": "Yeh kya bakwas service hai! Mera order ORD-1001 ke baare mein koi jawab hi nahi deta, bahut gussa aa raha hai. Main ab kabhi yahan se kuch nahi kharidunga!",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    },
+    {
+      "seq": 2,
+      "role": "system",
+      "agent": "router",
+      "content": "orders",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    },
+    {
+      "seq": 3,
+      "role": "assistant",
+      "agent": "orders",
+      "content": "Sorry, something went wrong on our side. Please try again in a minute.",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    }
+  ],
+  "tool_calls": [],
+  "llm_calls": [
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input_tokens": 265,
+      "output_tokens": 573,
+      "latency_ms": 4894.522800001141,
+      "error_class": null,
+      "failed_generation": null
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input_tokens": null,
+      "output_tokens": null,
+      "latency_ms": 1286.1057999980403,
+      "error_class": "server",
+      "failed_generation": null
+    }
+  ]
+}

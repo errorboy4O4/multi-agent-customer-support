@@ -1,0 +1,51 @@
+{
+  "check": "M4 smoke conversation (Task 6 Step 2)",
+  "run_id": "m4-smoke-2026-12-07T142801Z",
+  "architecture": "single",
+  "scenario": "order_status",
+  "customer_id": 1,
+  "conversation_id": 21,
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "turns": [
+    {
+      "customer": "Where is my order ORD-1001?",
+      "turn": 1,
+      "outcome": "provider_error",
+      "agent": "single",
+      "reply": "Sorry, something went wrong on our side. Please try again in a minute."
+    }
+  ],
+  "messages": [
+    {
+      "seq": 1,
+      "role": "user",
+      "agent": null,
+      "content": "Where is my order ORD-1001?",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    },
+    {
+      "seq": 2,
+      "role": "assistant",
+      "agent": "single",
+      "content": "Sorry, something went wrong on our side. Please try again in a minute.",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    }
+  ],
+  "tool_calls": [],
+  "llm_calls": [
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input_tokens": null,
+      "output_tokens": null,
+      "latency_ms": 3356.7141000021365,
+      "error_class": "server",
+      "failed_generation": null
+    }
+  ]
+}

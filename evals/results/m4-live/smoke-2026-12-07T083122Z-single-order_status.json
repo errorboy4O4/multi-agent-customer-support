@@ -1,0 +1,115 @@
+{
+  "check": "M4 smoke conversation (Task 6 Step 2)",
+  "run_id": "m4-smoke-2026-12-07T083122Z",
+  "architecture": "single",
+  "scenario": "order_status",
+  "customer_id": 1,
+  "conversation_id": 5,
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "turns": [
+    {
+      "customer": "Where is my order ORD-1001?",
+      "turn": 1,
+      "outcome": "replied",
+      "agent": "single",
+      "reply": "Your order ORD-1001 containing the Classic Crew Tee (Size: M) was delivered on November 29, 2026."
+    }
+  ],
+  "messages": [
+    {
+      "seq": 1,
+      "role": "user",
+      "agent": null,
+      "content": "Where is my order ORD-1001?",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    },
+    {
+      "seq": 2,
+      "role": "assistant",
+      "agent": "single",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_4668445427751237991",
+          "args": {
+            "order_id": "ORD-1001"
+          },
+          "name": "get_order",
+          "type": "tool_call"
+        }
+      ],
+      "tool_call_id": null,
+      "tool_name": null
+    },
+    {
+      "seq": 3,
+      "role": "tool",
+      "agent": "single",
+      "content": "{\"order_id\": \"ORD-1001\", \"status\": \"delivered\", \"payment_method\": \"upi\", \"placed_on\": \"2026-11-26\", \"delivered_on\": \"2026-11-29\", \"items\": [{\"item_id\": \"ITM-1001-1\", \"name\": \"Classic Crew Tee\", \"size\": \"M\", \"price_inr\": \"499.00\"}], \"coupon_code\": null, \"refund_requests\": [], \"exchanges\": []}",
+      "tool_calls": null,
+      "tool_call_id": "call_4668445427751237991",
+      "tool_name": "get_order"
+    },
+    {
+      "seq": 4,
+      "role": "assistant",
+      "agent": "single",
+      "content": "Your order ORD-1001 containing the Classic Crew Tee (Size: M) was delivered on November 29, 2026.",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    }
+  ],
+  "tool_calls": [
+    {
+      "turn": 1,
+      "tool_name": "get_order",
+      "args": {
+        "order_id": "ORD-1001"
+      },
+      "result": {
+        "items": [
+          {
+            "name": "Classic Crew Tee",
+            "size": "M",
+            "item_id": "ITM-1001-1",
+            "price_inr": "499.00"
+          }
+        ],
+        "status": "delivered",
+        "order_id": "ORD-1001",
+        "exchanges": [],
+        "placed_on": "2026-11-26",
+        "coupon_code": null,
+        "delivered_on": "2026-11-29",
+        "payment_method": "upi",
+        "refund_requests": []
+      },
+      "error_class": null,
+      "message_id": 34
+    }
+  ],
+  "llm_calls": [
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input_tokens": 1442,
+      "output_tokens": 107,
+      "latency_ms": 1313.0688999990525,
+      "error_class": null,
+      "failed_generation": null
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input_tokens": 1674,
+      "output_tokens": 72,
+      "latency_ms": 1398.848499999076,
+      "error_class": null,
+      "failed_generation": null
+    }
+  ]
+}

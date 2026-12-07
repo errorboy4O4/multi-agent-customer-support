@@ -1,0 +1,121 @@
+{
+  "check": "M4 smoke conversation (Task 6 Step 2)",
+  "run_id": "m4-smoke-2026-12-07T083122Z",
+  "architecture": "router",
+  "scenario": "angry_hinglish",
+  "customer_id": 1,
+  "conversation_id": 4,
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "turns": [
+    {
+      "customer": "Yeh kya bakwas service hai! Mera order ORD-1001 ke baare mein koi jawab hi nahi deta, bahut gussa aa raha hai. Main ab kabhi yahan se kuch nahi kharidunga!",
+      "turn": 1,
+      "outcome": "handoff",
+      "agent": "orders",
+      "reply": "Mujhe bahut khed hai ki aapko aisi pareshani ka samna karna pada. Main aapki baat ek human agent tak pahucha raha hoon. \n\nAapka handoff ID **HO-1** hai. Ek person jald hi is par aapse judegea aur aapki madad karega."
+    }
+  ],
+  "messages": [
+    {
+      "seq": 1,
+      "role": "user",
+      "agent": null,
+      "content": "Yeh kya bakwas service hai! Mera order ORD-1001 ke baare mein koi jawab hi nahi deta, bahut gussa aa raha hai. Main ab kabhi yahan se kuch nahi kharidunga!",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    },
+    {
+      "seq": 2,
+      "role": "system",
+      "agent": "router",
+      "content": "orders",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    },
+    {
+      "seq": 3,
+      "role": "assistant",
+      "agent": "orders",
+      "content": "",
+      "tool_calls": [
+        {
+          "id": "call_3153236740935202625",
+          "args": {
+            "reason": "angry",
+            "summary": "Customer is very angry about poor service and lack of response regarding order ORD-1001."
+          },
+          "name": "create_handoff",
+          "type": "tool_call"
+        }
+      ],
+      "tool_call_id": null,
+      "tool_name": null
+    },
+    {
+      "seq": 4,
+      "role": "tool",
+      "agent": "orders",
+      "content": "{\"handoff_id\": \"HO-1\", \"status\": \"open\"}",
+      "tool_calls": null,
+      "tool_call_id": "call_3153236740935202625",
+      "tool_name": "create_handoff"
+    },
+    {
+      "seq": 5,
+      "role": "assistant",
+      "agent": "orders",
+      "content": "Mujhe bahut khed hai ki aapko aisi pareshani ka samna karna pada. Main aapki baat ek human agent tak pahucha raha hoon. \n\nAapka handoff ID **HO-1** hai. Ek person jald hi is par aapse judegea aur aapki madad karega.",
+      "tool_calls": null,
+      "tool_call_id": null,
+      "tool_name": null
+    }
+  ],
+  "tool_calls": [
+    {
+      "turn": 1,
+      "tool_name": "create_handoff",
+      "args": {
+        "reason": "angry",
+        "summary": "Customer is very angry about poor service and lack of response regarding order ORD-1001."
+      },
+      "result": {
+        "status": "open",
+        "handoff_id": "HO-1"
+      },
+      "error_class": null,
+      "message_id": 30
+    }
+  ],
+  "llm_calls": [
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input_tokens": 265,
+      "output_tokens": 332,
+      "latency_ms": 1463.5652999986632,
+      "error_class": null,
+      "failed_generation": null
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input_tokens": 914,
+      "output_tokens": 367,
+      "latency_ms": 1352.6041000004625,
+      "error_class": null,
+      "failed_generation": null
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input_tokens": 1056,
+      "output_tokens": 329,
+      "latency_ms": 1745.7491000004666,
+      "error_class": null,
+      "failed_generation": null
+    }
+  ]
+}

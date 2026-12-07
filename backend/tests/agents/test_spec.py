@@ -73,6 +73,40 @@ def test_specialist_prompts_never_promise_money_moved(agent: PromptAgent) -> Non
         assert word in text
 
 
+def _line(agent: PromptAgent, start: str) -> str:
+    found = [line for line in load_prompt(agent).text.splitlines() if line.startswith(start)]
+    assert len(found) == 1, (agent, start)
+    return found[0]
+
+
+@pytest.mark.parametrize(
+    ("start", "agents"),
+    [
+        ("Reply in the language", ("orders", "refunds", "single")),
+        ("- Refunds:", ("refunds", "single")),
+        ("- Size exchanges:", ("refunds", "single")),
+    ],
+)
+def test_shared_rules_are_the_same_word_for_word(
+    start: str, agents: tuple[PromptAgent, ...]
+) -> None:
+    # Both architectures must get the same rules, or M5's comparison measures the wording
+    # (D3). Prompt version 2 (7 Dec 2026) fixed these three after the M4 live checks.
+    assert len({_line(agent, start) for agent in agents}) == 1
+
+
+def test_version_2_rules_are_in_place() -> None:
+    # The fixes for the M4 live checks' problems 1-5 (evals/results/m4-live/summary.md).
+    assert "a refund asked for in the same message" in _line("single", "- Refunds:")
+    exchange = _line("single", "- Size exchanges:")
+    assert "even when it names the item and the size" in exchange
+    assert "don't say the store will still check the stock" in exchange
+    assert "doesn't change the language" in _line("single", "Reply in the language")
+    for agent in ("orders", "refunds", "single"):
+        assert load_prompt(agent).version == 2
+    assert load_prompt("router").version == 1
+
+
 def test_router_lists_the_five_labels() -> None:
     text = load_prompt("router").text
     for label in ("orders", "refunds", "technical", "complaint", "human_requested"):
