@@ -247,13 +247,23 @@ def _forced_handoff(deps: TurnDeps, state: TurnState) -> dict[str, Any]:
     If the model makes no usable call, or its call fails, or the provider fails, code makes
     the handoff itself (decision 6). The baseline's prompt is used in both architectures, so
     the forced handoff is the same in both (D14).
+
+    This is the way to a human, so it doesn't depend on the provider: a provider error that
+    raises (a bad request, a bad key) also ends in code's handoff (M4 review, Important 1).
+    A database error still raises: a request that couldn't be logged must not pass as done.
     """
     prompt = SystemMessage(load_prompt("single").text)
     tools = as_langchain_tools(["create_handoff"])
-    result = deps.client.invoke([prompt, *state["messages"]], tools, force="create_handoff")
+    message: AIMessage | None
+    try:
+        result = deps.client.invoke([prompt, *state["messages"]], tools, force="create_handoff")
+        message = result.message
+    except psycopg.Error:
+        raise
+    except Exception:  # any provider failure: code's handoff below
+        message = None
     messages = list(state["messages"])
     handoff_id: str | None = None
-    message = result.message
     if message is not None and (message.tool_calls or message.invalid_tool_calls):
         kept, pending = _save_calls(deps, message, "gate", f"{deps.turn}-gate")
         messages.append(kept)

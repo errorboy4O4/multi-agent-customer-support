@@ -202,6 +202,34 @@ def test_on_record_error_propagates() -> None:
         invoke_with_record(raising(StatusError(503)), MESSAGES, GEMINI, on_record=broken_log)
 
 
+def test_rejection_is_recorded_only_when_asked() -> None:
+    # The live app's fallback request records a non-retryable error as `rejected` (D8
+    # addition 2; M4 review, Minor 3). By default it still raises with no record (M1).
+    with pytest.raises(StatusError):
+        invoke_with_record(raising(StatusError(401)), MESSAGES, GROQ)
+    seen: list[CallRecord] = []
+    message, record = invoke_with_record(
+        raising(StatusError(401)), MESSAGES, GROQ, on_record=seen.append, record_rejections=True
+    )
+    assert message is None
+    assert (record.provider, record.error_class, record.input_tokens) == ("groq", "rejected", None)
+    assert seen == [record]
+
+
+def test_rejected_is_not_retryable() -> None:
+    assert "rejected" not in RETRYABLE
+
+
+def test_on_record_error_propagates_for_a_rejection_too() -> None:
+    def broken_log(_: CallRecord) -> None:
+        raise RuntimeError("log write failed")
+
+    with pytest.raises(RuntimeError, match="log write failed"):
+        invoke_with_record(
+            raising(StatusError(401)), MESSAGES, GROQ, on_record=broken_log, record_rejections=True
+        )
+
+
 def test_wrapper_does_not_import_db() -> None:
     # A fresh interpreter: this test process may already have imported support.db.
     code = (

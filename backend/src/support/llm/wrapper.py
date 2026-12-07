@@ -26,10 +26,12 @@ from langchain_groq import ChatGroq
 
 from support.llm.config import ConfigError, LLMConfig
 
-ErrorClass = Literal["rate_limit", "server", "timeout", "connection", "tool_use_failed"]
+ErrorClass = Literal["rate_limit", "server", "timeout", "connection", "tool_use_failed", "rejected"]
 # tool_use_failed is the model's failure, not the provider's (decided 26 Nov 2026, Task 8):
 # never rerun, and scored like a malformed tool call (D3). connection (M4 plan, Task 1):
 # the provider couldn't be reached at all, the same kind of failure as a timeout.
+# rejected (M4 review, Minor 3): any other error, recorded only for the live app's fallback
+# request (D8 addition 2: the fallback is logged). Never retried.
 RETRYABLE: frozenset[ErrorClass] = frozenset({"rate_limit", "server", "timeout", "connection"})
 
 # google-genai can run on httpx2, a fork whose classes are not httpx subclasses.
@@ -154,22 +156,25 @@ def invoke_with_record(
     cfg: LLMConfig,
     *,
     on_record: Callable[[CallRecord], None] | None = None,
+    record_rejections: bool = False,
 ) -> tuple[AIMessage | None, CallRecord]:
     """One model call. A retryable provider error or Groq's tool_use_failed returns
-    (None, record); any other error raises, with no record.
+    (None, record); any other error raises, with no record. With `record_rejections`,
+    any other error returns (None, record) too, as `rejected`: the live app's fallback
+    request uses this, so it is logged however it fails (D8 addition 2).
 
     `on_record` gets every record before this returns (M4 writes it to log.llm_calls).
     If it raises, so does this: a call that wasn't logged must not look as if it was,
     or D4's token counts would be silently low.
     """
-    reply, record = _invoke(model, messages, cfg)
+    reply, record = _invoke(model, messages, cfg, record_rejections)
     if on_record is not None:
         on_record(record)
     return reply, record
 
 
 def _invoke(
-    model: Runnable[Any, Any], messages: list[BaseMessage], cfg: LLMConfig
+    model: Runnable[Any, Any], messages: list[BaseMessage], cfg: LLMConfig, record_rejections: bool
 ) -> tuple[AIMessage | None, CallRecord]:
     start = time.perf_counter()
     try:
@@ -178,6 +183,8 @@ def _invoke(
         failed = groq_failed_generation(exc)
         error_class: ErrorClass | None = "tool_use_failed" if failed is not None else None
         error_class = error_class or classify_error(exc)
+        if error_class is None and record_rejections:
+            error_class = "rejected"
         if error_class is None:
             raise
         latency_ms = (time.perf_counter() - start) * 1000

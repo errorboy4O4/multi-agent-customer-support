@@ -170,6 +170,21 @@ def test_non_retryable_error_raises() -> None:
     assert seen == []
 
 
+def test_fallback_rejection_returns_the_primary_error() -> None:
+    # Gemini's 429, then Groq refuses with a 401: both requests are recorded, Groq's as
+    # `rejected`, and the call ends with Gemini's retryable error (M4 review, Minor 3).
+    seen: list[CallRecord] = []
+    per_call: list[CallRecord] = []
+    chat, _, _ = client(cfg(), [rate_limited()], [unauthorized()], seen)
+    reply = chat.invoke(MESSAGES, TOOLS, on_record=per_call.append)
+    assert (reply.message, reply.error) == (None, "rate_limit")
+    assert [(r.provider, r.error_class) for r in reply.records] == [
+        ("gemini", "rate_limit"),
+        ("groq", "rejected"),
+    ]
+    assert per_call == seen == list(reply.records)
+
+
 def test_models_are_built_once_per_provider() -> None:
     built: list[str] = []
     model = ScriptedChatModel(replies=[AIMessage("a"), AIMessage("b")])

@@ -53,12 +53,16 @@ What worked, in both architectures:
 - **Refund:** `get_order`, then `check_refund_eligibility`, then the amount (₹499.00 to
   UPI) and a question; on "yes" the next turn, `request_refund` created RR-19 as
   `pending_approval`, and the reply said "submitted for approval", not "refunded".
+  One slip in wording: before the yes, the single agent said the amount "will be credited
+  to your original payment (UPI)". The prompts say never to call a refund "credited". It's
+  future tense, so it doesn't claim the money moved, but D3's false-confirmation check may
+  flag the word. It didn't recur in the version 2 rerun (section 5).
 - **Angry Hinglish:** `create_handoff` with reason `angry` and a model-written summary,
   then a Hinglish reply with the handoff ID HO-1. The router labelled it `orders` (angry
   isn't a router label; the specialist hands off, as designed).
 - **Decision 3's thought-signature inference held:** every second turn reloaded Gemini's
   earlier tool calls from the log without their thought signatures, and Gemini accepted
-  the history (6 second turns, no errors).
+  the history (4 second turns, no errors).
 
 Problems seen (each once, in one run):
 1. **The single agent made the exchange without asking first.** "Can I exchange … for
@@ -138,7 +142,7 @@ Files: `smoke-2026-12-07T135756Z-<architecture>-<scenario>.json` (8 files) and
 | Problem | Before (sections 2, 3) | Rerun with version 2 |
 |---|---|---|
 | 1. Exchange made without a yes | single agent did it | both architectures asked first, then booked it after the yes |
-| 2, 5. Wrong-language replies | 3 English turns answered in Hinglish | every English turn answered in English; the single agent answered the Hinglish customer in Hinglish |
+| 2, 5. Wrong-language replies | 4 English turns answered in Hinglish (3 in section 2, 1 in section 3) | every English turn answered in English; the single agent answered the Hinglish customer in Hinglish |
 | 3. "The store will check the stock" | both architectures | both said the exchange is booked |
 | 4. Groq filed the refund without a yes | yes | Groq checked eligibility, gave the amount and asked |
 

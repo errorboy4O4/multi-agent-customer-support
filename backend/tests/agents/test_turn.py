@@ -4,6 +4,7 @@ M4 plan, Task 5).
 Postgres plus ScriptedChatModel; no network (D12).
 """
 
+import json
 from typing import Any
 
 import groq
@@ -212,6 +213,95 @@ def test_recursion_limit_backstop(
         "single",
     )
     _every_call_answered(to_messages(rows))  # the next turn's history is still valid
+
+
+def test_crash_between_a_call_and_its_result_does_not_break_the_next_turn(
+    db: psycopg.Connection, db2: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # M4 review, Important 1: the call is saved, then the process dies before its result.
+    client, model = _client([_lookup(call_id="look-1"), AIMessage("Sorry about that.")])
+    conversation = create_conversation(db, CUSTOMER, architecture="single")
+
+    def crash(*_: Any, **__: Any) -> dict[str, Any]:
+        raise RuntimeError("the connection dropped")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(nodes, "run_tool", crash)
+        with pytest.raises(RuntimeError):
+            _turn(db, client, conversation, "Where is ORD-1001?")
+    second = _turn(db, client, conversation, "Hello?")
+    assert (second.outcome, second.reply) == ("replied", "Sorry about that.")
+    _every_call_answered(model.calls[1].messages[1:])
+    rows = load_messages(db2, conversation)
+    assert [(r.role, r.tool_call_id, r.agent) for r in rows] == [
+        ("user", None, None),
+        ("assistant", None, "single"),
+        ("tool", "look-1", "single"),  # answered before the next customer message
+        ("user", None, None),
+        ("assistant", None, "single"),
+    ]
+    assert json.loads(rows[2].content) == {"error": "not_run"}
+
+
+def test_forced_handoff_falls_back_to_code_when_the_model_call_raises(
+    db: psycopg.Connection, db2: psycopg.Connection
+) -> None:
+    # M4 review, Important 1: the safety net to a human can't depend on the provider.
+    failed_turn = [_lookup("ORD-9999"), AIMessage("I can't find that order.")]
+    bad_request = groq.BadRequestError(
+        "bad request", response=httpx.Response(400, request=REQUEST), body=None
+    )
+    client, _ = _client([*failed_turn, *failed_turn, bad_request])
+    conversation = create_conversation(db, CUSTOMER, architecture="single")
+    results = [_turn(db, client, conversation, f"Where is ORD-9999? ({n})") for n in (1, 2, 3)]
+    assert (results[2].outcome, results[2].agent) == ("handoff", "gate")
+    handoff = db2.execute(
+        "SELECT id, reason FROM store.handoffs WHERE conversation_id = %s", (conversation,)
+    ).fetchall()
+    assert [r[1] for r in handoff] == ["two_failed"]
+    assert results[2].reply == FIXED_REPLIES["two_failed"].format(handoff_id=f"HO-{handoff[0][0]}")
+
+
+def test_forced_handoff_still_raises_a_database_error(db: psycopg.Connection) -> None:
+    # Only provider failures fall back: a request that couldn't be logged must not pass.
+    failed_turn = [_lookup("ORD-9999"), AIMessage("I can't find that order.")]
+    lost = psycopg.OperationalError("the connection dropped")
+    client, _ = _client([*failed_turn, *failed_turn, lost])
+    conversation = create_conversation(db, CUSTOMER, architecture="single")
+    for n in (1, 2):
+        _turn(db, client, conversation, f"Where is ORD-9999? ({n})")
+    with pytest.raises(psycopg.OperationalError):
+        _turn(db, client, conversation, "Where is ORD-9999? (3)")
+    assert _count(db, "messages", conversation) > 0  # sanity: the earlier turns were saved
+    handoffs = db.execute(
+        "SELECT count(*) FROM store.handoffs WHERE conversation_id = %s", (conversation,)
+    ).fetchone()
+    assert handoffs == (0,)
+
+
+def test_fallback_rejection_gives_the_fixed_reply_and_logs_both(
+    db: psycopg.Connection, db2: psycopg.Connection
+) -> None:
+    # M4 review, Minor 3: Gemini's 429, then Groq's 401. The customer gets the fixed
+    # reply, and both requests are logged, Groq's as `rejected` (D8 addition 2).
+    groq_cfg = LLMConfig(provider="groq", model="groq-test", temperature=0.6, effort="medium")
+    unauthorized = groq.AuthenticationError(
+        "bad key", response=httpx.Response(401, request=REQUEST), body=None
+    )
+    models = {
+        "gemini": ScriptedChatModel(replies=[_rate_limited()]),
+        "groq": ScriptedChatModel(replies=[unauthorized]),
+    }
+    cfg = AppLLMConfig(primary=GEMINI, fallback=groq_cfg, fallback_mode="always", eval_mode=False)
+    client = ChatClient(cfg, model_factory=lambda c: models[c.provider])
+    conversation = create_conversation(db, CUSTOMER, architecture="single")
+    result = _turn(db, client, conversation, "Where is ORD-1001?")
+    assert (result.outcome, result.reply) == ("provider_error", FIXED_REPLIES["provider_error"])
+    rows = db2.execute(
+        "SELECT provider, error_class FROM log.llm_calls WHERE conversation_id = %s ORDER BY id",
+        (conversation,),
+    ).fetchall()
+    assert rows == [("gemini", "rate_limit"), ("groq", "rejected")]
 
 
 def test_every_model_call_is_logged(db: psycopg.Connection, db2: psycopg.Connection) -> None:

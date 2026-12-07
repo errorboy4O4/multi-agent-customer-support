@@ -35,7 +35,8 @@ _FORCE_STYLE: dict[Provider, Literal["named", "required"]] = {
 class Reply:
     message: AIMessage | None  # None only when `error` is set
     # A retryable provider error the fallback didn't fix (D3: "error, rerun"). Never
-    # tool_use_failed: that is turned into `message`.
+    # tool_use_failed (turned into `message`), and never rejected: a fallback that is
+    # rejected leaves the primary's error here.
     error: ErrorClass | None
     records: tuple[CallRecord, ...]
 
@@ -75,18 +76,35 @@ class ChatClient:
         tools: Sequence[BaseTool],
         *,
         force: str | None = None,
+        on_record: Callable[[CallRecord], None] | None = None,
     ) -> Reply:
         """One model call with these tools bound; `force` names the one it must call.
 
-        A provider error that isn't retryable (a bad key, a bad request) raises.
+        A primary error that isn't retryable (a bad key, a bad request) raises. The
+        fallback's doesn't: it is recorded as `rejected` and the primary's error is kept,
+        so the customer gets the fixed reply and both requests are logged. Each
+        request's record goes to the client's `on_record`, then to this call's, as soon as
+        the request ends: a record made before a later request raises is still handed over.
         """
         if force is not None and force not in {t.name for t in tools}:
             raise ValueError(f"force names a tool that isn't bound: {force}")
         records: list[CallRecord] = []
-        message, error = self._call(self._cfg.primary, messages, tools, force, records)
+
+        def hand_over(record: CallRecord) -> None:
+            records.append(record)
+            if self._on_record is not None:
+                self._on_record(record)
+            if on_record is not None:
+                on_record(record)
+
+        message, error = self._call(self._cfg.primary, messages, tools, force, hand_over)
         fallback = self._cfg.fallback
         if error is not None and fallback is not None and self._may_fall_back(messages):
-            message, error = self._call(fallback, messages, tools, force, records)
+            message, fallback_error = self._call(
+                fallback, messages, tools, force, hand_over, record_rejections=True
+            )
+            if fallback_error != "rejected":
+                error = fallback_error
         return Reply(message, error, tuple(records))
 
     def _may_fall_back(self, messages: Sequence[BaseMessage]) -> bool:
@@ -102,11 +120,14 @@ class ChatClient:
         messages: Sequence[BaseMessage],
         tools: Sequence[BaseTool],
         force: str | None,
-        records: list[CallRecord],
+        on_record: Callable[[CallRecord], None],
+        *,
+        record_rejections: bool = False,
     ) -> tuple[AIMessage | None, ErrorClass | None]:
         model = self._bound(llm, tools, force)
-        message, record = invoke_with_record(model, list(messages), llm, on_record=self._on_record)
-        records.append(record)
+        message, record = invoke_with_record(
+            model, list(messages), llm, on_record=on_record, record_rejections=record_rejections
+        )
         if record.error_class == "tool_use_failed":
             return failed_generation_reply(record.failed_generation or ""), None
         if message is None:

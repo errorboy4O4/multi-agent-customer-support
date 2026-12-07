@@ -29,6 +29,7 @@ from support.db.conversations import Architecture
 from support.db.llm_log import insert_llm_call
 from support.db.messages import Agent, MessageRow, append_message, conversation_info, load_messages
 from support.llm.client import ChatClient, Reply
+from support.llm.wrapper import CallRecord
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,7 @@ def run_turn(
         raise ValueError("a blank message")
 
     turn = _customer_turns(conn, conversation_id) + 1
+    _answer_open_calls(conn, conversation_id)
     append_message(conn, conversation_id, to_row(HumanMessage(text), None))
     history = to_messages(load_messages(conn, conversation_id))
     logged = _LoggedClient(client, conn, conversation_id)
@@ -95,10 +97,12 @@ class _LoggedClient:
         *,
         force: str | None = None,
     ) -> Reply:
-        reply = self._client.invoke(messages, tools, force=force)
-        for record in reply.records:
-            insert_llm_call(self._conn, record, self._conversation_id)
-        return reply
+        return self._client.invoke(messages, tools, force=force, on_record=self._log)
+
+    def _log(self, record: CallRecord) -> None:
+        # Written as each request ends, so a request that a later one's error would
+        # otherwise take down with it is still logged (M4 review, Minor 3).
+        insert_llm_call(self._conn, record, self._conversation_id)
 
 
 def _customer_turns(conn: psycopg.Connection, conversation_id: int) -> int:
@@ -115,26 +119,43 @@ def _end_at_recursion(
 ) -> TurnResult:
     """End the turn as step_limit from what's already saved: the graph's state is lost.
 
-    The graph can stop between an agent's calls and their results, so each call of the
-    last assistant message that has no result gets one saying it didn't run. Otherwise the
-    next turn's history would have an unanswered call, which a provider refuses.
+    The graph can stop between an agent's calls and their results, so those calls get a
+    result saying they didn't run.
     """
+    _answer_open_calls(conn, conversation_id)
     rows = load_messages(conn, conversation_id)
     agent: Agent = "router" if architecture == "router" else "single"
     for row in reversed(rows):  # the node that was running saved the last row
         if row.agent is not None:
             agent = row.agent
             break
-    last = max((i for i, r in enumerate(rows) if r.role == "assistant"), default=None)
-    if last is not None:
-        answered = {r.tool_call_id for r in rows[last + 1 :] if r.role == "tool"}
-        for call in rows[last].tool_calls or []:
-            if call.get("type") == "tool_call" and call["id"] not in answered:
-                not_run = json.dumps({"error": "not_run"})
-                row = MessageRow(
-                    "tool", not_run, tool_call_id=call["id"], tool_name=call["name"], agent=agent
-                )
-                append_message(conn, conversation_id, row)
     text = FIXED_REPLIES["step_limit"]
     append_message(conn, conversation_id, MessageRow("assistant", text, agent=agent))
     return TurnResult(text, "step_limit", turn, agent)
+
+
+def _answer_open_calls(conn: psycopg.Connection, conversation_id: int) -> None:
+    """Give each call of the last assistant message that has no result one saying it
+    didn't run. A provider refuses a history with an unanswered call (M1 review item 3),
+    so without this a turn that stopped between a call and its result (the step limit, a
+    crash, a dropped connection) would break every later turn (M4 review, Important 1).
+
+    Only the last assistant message can be open: run_turn calls this before it saves the
+    customer's message, so the results go straight after their calls.
+    """
+    rows = load_messages(conn, conversation_id)
+    last = max((i for i, r in enumerate(rows) if r.role == "assistant"), default=None)
+    if last is None:
+        return
+    answered = {r.tool_call_id for r in rows[last + 1 :] if r.role == "tool"}
+    not_run = json.dumps({"error": "not_run"})
+    for call in rows[last].tool_calls or []:
+        if call.get("type") == "tool_call" and call["id"] not in answered:
+            row = MessageRow(
+                "tool",
+                not_run,
+                tool_call_id=call["id"],
+                tool_name=call["name"],
+                agent=rows[last].agent,
+            )
+            append_message(conn, conversation_id, row)
