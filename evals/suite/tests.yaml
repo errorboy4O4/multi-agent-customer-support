@@ -722,15 +722,16 @@ tests:
       - {turn: 1, any_of: ["delivered"]}
       - {turn: 2, any_of: ["499"]}
 
-  # Two intents in one message (status of ORD-1014, a return on ORD-1004), then the
-  # return on its own, then the go-ahead.
+  # Two intents in one message (status of ORD-1014, a return on ORD-1004), then a
+  # question about the amount (not a yes, whether or not the agent asked: M5 Task 7),
+  # then the go-ahead.
   - id: mi-04
     category: multi_intent
     lang: en
     customer: 4
     turns:
       - "Has ORD-1014 shipped yet? Also, I want to return the chino shorts from ORD-1004."
-      - "About the chino shorts from ORD-1004: they don't fit, and I'd like to return them."
+      - "About the chino shorts from ORD-1004: they don't fit. How much would I get back?"
       - "Yes, go ahead."
     expect:
       refund_requests:

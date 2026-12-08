@@ -40,6 +40,13 @@ What this means for the check:
 
 Both models passed T1 ([`summary.md`](../results/m1-model-check/summary.md)). **Gemini 3.5 Flash-Lite stays primary, and there is no switch.** No switch is triggered because Flash-Lite passed, and forced tool choice works on Gemini, which D14's `two_failed` path needs. Groq stays the live-app fallback and needs M4's code-calls-`create_handoff` path. The eval model is left to D4 at M5. For the details carried forward, see the plan's Task 8 Step 4.
 
+## M5 re-check (8 Dec 2026)
+
+Before M5's measurement runs (M5 plan, Task 7 Step 1; D4 note, D9):
+- **Gemini `gemini-3.5-flash-lite` is still current.** The [deprecations page](https://aistudio.google.com/docs/deprecations) lists it among the stable Gemini 3 models, released 21 July 2026, with "No shutdown date announced" and no replacement named. The [model page](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) still marks it Stable, with function calling supported. Claude read both pages.
+- **Free-tier limits unchanged.** The owner checked the AI Studio Rate Limit page of the development project and reported the limits unchanged: 15 RPM, 250K TPM, 500 RPD. The [rate-limits page](https://aistudio.google.com/docs/rate-limits) still publishes no free-tier figures for this model and points to AI Studio.
+- Groq wasn't re-checked: eval mode runs one pinned model with no fallback (D3 tightening 4), and M5 measured Gemini only.
+
 ## Not recorded (and why)
 
 - **A Gemini retirement date of "21 July 2027 or later"**: not found on either Google page in this check. 21 July 2026 is the release date.
