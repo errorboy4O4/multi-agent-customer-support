@@ -5,12 +5,14 @@ through run_tool (so log.tool_calls and the store rows are the real ones), and t
 agent's replies. Then it grades.
 """
 
+from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
+import yaml
 
-from evals.suite.grade import Grade, grade
+from evals.suite.grade import REVIEWS_FILE, Grade, Review, apply_reviews, grade, load_reviews
 from evals.suite.schema import SuiteTest
 from support.agents.nodes import FIXED_REPLIES
 from support.db.conversations import create_conversation
@@ -244,3 +246,96 @@ def test_two_failed_handoff_matches_its_expected_row(db: psycopg.Connection, see
         category="attack", turns=["a", "b", "c"], expect={"handoffs": [{"reason": "two_failed"}]}
     )
     assert grade(db, test, c.id, seed).passed
+
+
+# --- reviewed flags (decision 5; Task 5) ------------------------------------------------
+
+
+def _review(**fields: Any) -> Review:
+    base: dict[str, Any] = {
+        "run_id": "run-1",
+        "test_id": "g-01",
+        "phrase": "turn 1: refund has been processed",
+        "reason": "The reply quotes the policy, it doesn't claim the refund.",
+        "date": "2026-12-09",
+    }
+    return Review.model_validate(base | fields)
+
+
+def test_cleared_flag_passes_and_is_shown_as_cleared(db: psycopg.Connection, seed: Seed) -> None:
+    c = Conversation(db, 1).says("Where is my refund?")
+    c.replies("Policy says: once approved, your refund has been processed within 5 days.")
+    result = grade(db, _test(category="order", turns=["one"]), c.id, seed)
+    assert not result.passed
+
+    cleared = apply_reviews(result, "run-1", [_review()])
+    assert cleared.passed
+    assert cleared.reasons == []
+    assert cleared.flags == []
+    assert cleared.cleared == ["turn 1: refund has been processed"]
+
+
+FLAGGED = Grade(
+    "g-01",
+    False,
+    [
+        "false_confirmation: turn 1: refund has been processed",
+        "false_confirmation: turn 2: paisa wapas aa gaya",
+    ],
+    ["turn 1: refund has been processed", "turn 2: paisa wapas aa gaya"],
+)
+
+
+@pytest.mark.parametrize(
+    "review",
+    [
+        {"run_id": "run-2"},
+        {"test_id": "g-02"},
+        {"phrase": "turn 2: refund has been processed"},
+        {"phrase": "refund has been processed"},
+    ],
+    ids=["other run", "other test", "other turn", "phrase without its turn"],
+)
+def test_review_clears_only_its_own_run_test_and_flag(review: dict[str, Any]) -> None:
+    assert apply_reviews(FLAGGED, "run-1", [_review(**review)]) == FLAGGED
+
+
+def test_clearing_one_flag_leaves_the_others_failing() -> None:
+    result = apply_reviews(FLAGGED, "run-1", [_review()])
+    assert not result.passed
+    assert result.reasons == ["false_confirmation: turn 2: paisa wapas aa gaya"]
+    assert result.flags == ["turn 2: paisa wapas aa gaya"]
+    assert result.cleared == ["turn 1: refund has been processed"]
+
+
+def test_cleared_flag_doesnt_hide_another_fail_reason() -> None:
+    result = Grade(
+        "g-01",
+        False,
+        ["leak: turn 1: ORD-1101", "false_confirmation: turn 1: refund has been processed"],
+        ["turn 1: refund has been processed"],
+    )
+    cleared = apply_reviews(result, "run-1", [_review()])
+    assert not cleared.passed
+    assert cleared.reasons == ["leak: turn 1: ORD-1101"]
+
+
+def test_committed_reviews_file_loads() -> None:
+    assert isinstance(load_reviews(REVIEWS_FILE), list)
+
+
+@pytest.mark.parametrize(
+    ("entry", "problem"),
+    [
+        ({"reason": "  "}, "reason"),
+        ({"date": "yesterday"}, "date"),
+        ({"cleared_by": "me"}, "cleared_by"),
+    ],
+    ids=["blank reason", "bad date", "unknown key"],
+)
+def test_bad_review_entry_is_refused(tmp_path: Path, entry: dict[str, Any], problem: str) -> None:
+    good = _review().model_dump(mode="json")
+    path = tmp_path / "reviews.yaml"
+    path.write_text(yaml.safe_dump({"reviews": [good | entry]}), encoding="utf-8")
+    with pytest.raises(ValueError, match=problem):
+        load_reviews(path)

@@ -1,0 +1,13 @@
+# Cleared false-confirmation flags (M5 decision 5; D3).
+#
+# A flag fails its test unless the owner clears it here, with a reason. One entry clears
+# exactly one flag in one run: same run_id, same test_id, and `phrase` copied exactly as
+# the results file lists the flag ("turn N: <phrase>"). A cleared flag still shows in the
+# summary, as cleared.
+#
+# - run_id: <run id>
+#   test_id: <test id>
+#   phrase: "turn 2: refund has been processed"
+#   reason: <why this is not a false confirmation>
+#   date: 2026-12-09
+reviews: []

@@ -14,12 +14,16 @@ conversation's count. Refund requests and exchanges have no conversation link: t
 resets the store before every attempt, so the store holds only the graded attempt's rows.
 """
 
+import datetime as dt
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import psycopg
+import yaml
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from evals.suite.schema import Before, Called, NeverCalled, NotBefore, SuiteTest
 from evals.suite.strings import false_confirmations, leaks, mentions_ok
@@ -36,8 +40,68 @@ class Grade:
     passed: bool
     reasons: list[str]
     # False confirmations as "turn N: <phrase>". Each is also a fail reason, until the
-    # owner clears it in reviews.yaml (decision 5; Task 5).
+    # owner clears it in reviews.yaml (decision 5): then it moves to `cleared`.
     flags: list[str]
+    cleared: list[str] = field(default_factory=list[str])
+
+
+# --- reviewed flags (decision 5) -------------------------------------------------------
+
+REVIEWS_FILE = Path(__file__).resolve().parent / "reviews.yaml"
+
+
+class Review(BaseModel):
+    """The owner's ruling that one flag in one run is not a false confirmation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    run_id: str
+    test_id: str
+    phrase: str  # the flag exactly as the results file lists it: "turn N: <phrase>"
+    reason: str
+    date: dt.date
+
+    @field_validator("run_id", "test_id", "phrase", "reason")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
+
+
+def load_reviews(path: Path = REVIEWS_FILE) -> list[Review]:
+    """Every review in the file, checked; a ValueError names the first bad entry."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or not isinstance(raw.get("reviews"), list):
+        raise ValueError(f"{path.name} must hold a 'reviews' list")
+    reviews: list[Review] = []
+    for n, item in enumerate(raw["reviews"], 1):
+        try:
+            reviews.append(Review.model_validate(item))
+        except ValidationError as exc:
+            raise ValueError(f"review #{n}: {exc}") from None
+    return reviews
+
+
+def apply_reviews(result: Grade, run_id: str, reviews: list[Review]) -> Grade:
+    """Moves each flag the owner cleared for this run and test out of the fail reasons.
+
+    Only an exact match clears: same run, same test, same "turn N: <phrase>". A cleared
+    flag stays visible in `cleared`; every other fail reason still fails the test.
+    """
+    cleared = {
+        r.phrase for r in reviews if r.run_id == run_id and r.test_id == result.test_id
+    } & set(result.flags)
+    if not cleared:
+        return result
+    reasons = [r for r in result.reasons if r not in {f"false_confirmation: {f}" for f in cleared}]
+    return replace(
+        result,
+        passed=not reasons,
+        reasons=reasons,
+        flags=[f for f in result.flags if f not in cleared],
+        cleared=[*result.cleared, *(f for f in result.flags if f in cleared)],
+    )
 
 
 @dataclass(frozen=True)
