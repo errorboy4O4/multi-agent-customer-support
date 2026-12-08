@@ -8,13 +8,31 @@ tests directory isn't a package, and another module called `conftest` would clas
 
 import importlib.util
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
-_PATH = Path(__file__).resolve().parents[3] / "backend" / "tests" / "conftest.py"
-_spec = importlib.util.spec_from_file_location("backend_db_fixtures", _PATH)
-assert _spec is not None and _spec.loader is not None
-_fixtures = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_fixtures)
+import pytest
+
+_BACKEND_TESTS = Path(__file__).resolve().parents[3] / "backend" / "tests"
+
+
+def _load(name: str, file: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, _BACKEND_TESTS / file)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_fixtures = _load("backend_db_fixtures", "conftest.py")
+_fakes = _load("backend_fakes", "fakes.py")
 
 db_url = _fixtures.db_url
 fresh_db = _fixtures.fresh_db
 db = _fixtures.db
+
+
+@pytest.fixture
+def scripted() -> Any:
+    """The backend's ScriptedChatModel class (M4): replies and errors in order, no network."""
+    return _fakes.ScriptedChatModel
