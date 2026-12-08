@@ -348,3 +348,29 @@ def test_paced_model_waits_before_each_request(scripted: Any) -> None:
     assert [r.message.content for r in replies if r.message] == ["one", "two", "three"]
     assert slept == [4.5, 4.5] and len(model.calls) == 3
     assert model.calls[0].tools == ["get_order"]
+
+
+def test_graded_attempt_records_whether_it_handed_off(
+    db: psycopg.Connection, scripted: Any, tmp_path: Path
+) -> None:
+    # The summary's "resolved without human handoff" needs to know (D3: per category only).
+    asks_for_person = SuiteTest.model_validate(
+        {
+            "id": "dry-handoff",
+            "category": "handoff",
+            "lang": "en",
+            "customer": 1,
+            "turns": ["I want to talk to a person."],
+            "expect": {"handoffs": [{"reason": "human_requested"}]},
+        }
+    )
+    handoff = _call("create_handoff", {"reason": "human_requested", "summary": "Wants a person."})
+    client, _ = _client(
+        scripted,
+        [_lookup(), AIMessage("It was delivered."), handoff, AIMessage("A person will help.")],
+    )
+    record, _ = _run(db, client, [STATUS, asks_for_person], tmp_path / "run.json")
+    tests = _by_id(record)
+    assert tests["dry-handoff"]["status"] == "pass", tests["dry-handoff"]["reasons"]
+    assert tests["dry-handoff"]["handed_off"] is True
+    assert tests["dry-pass"]["handed_off"] is False

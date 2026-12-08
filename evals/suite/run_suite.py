@@ -248,6 +248,7 @@ def _run_test(
                 status="pass" if result.passed else "fail",
                 reasons=result.reasons,
                 flags=result.flags,
+                handed_off=_handed_off(conn, conversation),
             )
             return False
         if error == "exception":
@@ -309,6 +310,15 @@ def _usage(conn: psycopg.Connection, conversation: int) -> dict[str, Any]:
     }
 
 
+def _handed_off(conn: psycopg.Connection, conversation: int) -> bool:
+    """Whether the attempt created a handoff: the summary's "resolved without human handoff"."""
+    row = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM store.handoffs WHERE conversation_id = %s)", (conversation,)
+    ).fetchone()
+    assert row is not None
+    return bool(row[0])
+
+
 def _blank(test: SuiteTest) -> dict[str, Any]:
     return {
         "test_id": test.id,
@@ -318,6 +328,7 @@ def _blank(test: SuiteTest) -> dict[str, Any]:
         "status": "not_run",
         "reasons": [],
         "flags": [],
+        "handed_off": None,  # set when graded: did the graded attempt hand off?
         "attempts": [],
     }
 
