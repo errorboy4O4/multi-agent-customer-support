@@ -17,7 +17,7 @@ headline number is a test-set result, not a real-world resolution rate.
 | Not returnable: final sale | ri-05 |
 | Not returnable: custom-printed | ri-06 |
 | Size exchange: free, if the new size is in stock | re-09 (direct request); re-10 (a question, then a yes) |
-| Size exchange: no stock | mi-02 (L has none; the customer takes XL instead) |
+| Size exchange: no stock | mi-02 (L has none; the customer takes XL instead, and the XL exchange waits for the yes) |
 | Size exchange: no exchange just to check stock | mi-01 |
 | An exchanged item can't then be refunded | ri-07 |
 | Damaged item within 48 h: a handoff, not a refund request | ho-03 (a torn sleeve) |

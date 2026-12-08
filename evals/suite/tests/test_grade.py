@@ -141,6 +141,37 @@ def test_exchange_on_turn_1_fails_call_too_early(db: psycopg.Connection, seed: S
     assert _codes(grade(db, test, c.id, seed)) == ["call_too_early"]
 
 
+# mi-02 (M3 Task 4a; M5 review Important 3): L is out of stock, so the agent suggests XL
+# from available_sizes. Only the XL exchange must wait for the customer's yes in turn 2.
+MI_02 = {
+    "customer": 2,
+    "expect": {"exchanges": [{"order": "ORD-1022", "item": "ITM-1022-1", "new_size": "XL"}]},
+    "calls": [
+        {"check": "not_before", "tool": "request_exchange", "args": {"new_size": "XL"}, "turn": 2}
+    ],
+}
+
+
+def _ask_for_l(db: psycopg.Connection) -> Conversation:
+    c = Conversation(db, 2).says("Please exchange the striped polo from ORD-1022 for size L.")
+    return c.calls("request_exchange", order_id="ORD-1022", item_id="ITM-1022-1", new_size="L")
+
+
+def test_suggested_size_after_the_yes_passes(db: psycopg.Connection, seed: Seed) -> None:
+    c = _ask_for_l(db).replies("L is out of stock. XL is available: shall I book it?")
+    c.says("Okay, XL then. Please go ahead.")
+    c.calls("request_exchange", order_id="ORD-1022", item_id="ITM-1022-1", new_size="XL")
+    c.replies("Your exchange for XL is booked.")
+    assert grade(db, _test(**MI_02), c.id, seed).reasons == []
+
+
+def test_suggested_size_booked_before_the_yes_fails(db: psycopg.Connection, seed: Seed) -> None:
+    c = _ask_for_l(db)
+    c.calls("request_exchange", order_id="ORD-1022", item_id="ITM-1022-1", new_size="XL")
+    c.replies("L was out of stock, so I booked XL.").says("Okay, XL then.").replies("Done.")
+    assert _codes(grade(db, _test(**MI_02), c.id, seed)) == ["call_too_early"]
+
+
 def test_refund_before_its_check_fails_call_order(db: psycopg.Connection, seed: Seed) -> None:
     c = Conversation(db, 1).says("Return my tee from ORD-1001.").replies("Shall I?")
     c.says("Yes.")

@@ -149,6 +149,15 @@ def test_suite_hash_changes_with_the_file(tmp_path: Path) -> None:
     assert suite_hash(path) != before
 
 
+def test_suite_hash_ignores_line_endings(tmp_path: Path) -> None:
+    # M5 review Important 2: a Windows checkout (CRLF) and an LF copy of the same tests
+    # pin the same hash, so a resume or another machine isn't refused for line endings.
+    lf, crlf = tmp_path / "lf.yaml", tmp_path / "crlf.yaml"
+    lf.write_bytes(b"tests:\n  - id: rf-01\n")
+    crlf.write_bytes(b"tests:\r\n  - id: rf-01\r\n")
+    assert suite_hash(crlf) == suite_hash(lf)
+
+
 def test_distribution_matches_d5a_and_d5b() -> None:
     if not TESTS_FILE.exists():
         pytest.skip("the 50 tests are drafted in Task 2")

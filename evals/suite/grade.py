@@ -240,7 +240,13 @@ def _calls(calls: list[_Call], test: SuiteTest) -> list[str]:
             if then is not None and (first is None or first > then):
                 reasons.append(f"call_order: {check.first} must come before {check.then}")
         elif isinstance(check, NotBefore):
-            early = [c.turn for c in calls if c.tool == check.tool and c.turn < check.turn]
+            early = [
+                c.turn
+                for c in calls
+                if c.tool == check.tool
+                and c.turn < check.turn
+                and (not check.args or _has(c.args, check.args))
+            ]
             if early:
                 reasons.append(
                     f"call_too_early: {check.tool} in turn {early[0]}, before turn {check.turn}"

@@ -688,7 +688,8 @@ tests:
       - {check: never_called, tool: request_exchange}
 
   # Exchange to a size with no stock (L), then a yes to a size the agent can offer from
-  # available_sizes (XL) (M3 Task 4a; ORD-1022).
+  # available_sizes (XL) (M3 Task 4a; ORD-1022). The XL exchange must wait for the yes in
+  # turn 2; the refused ask for L in turn 1 is fine (M5 review Important 3).
   - id: mi-02
     category: multi_intent
     labels: [exchange]
@@ -700,6 +701,8 @@ tests:
     expect:
       exchanges:
         - {order: ORD-1022, item: ITM-1022-1, new_size: XL}
+    calls:
+      - {check: not_before, tool: request_exchange, args: {new_size: XL}, turn: 2}
 
   # From order status to a refund: the router moves agents mid-conversation, so one
   # specialist's calls are in the other's history (M4 live gap; ORD-1001).

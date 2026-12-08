@@ -13,8 +13,13 @@ Errors (D3 tightening 2; decision 6):
   graded; every attempt stays in the logs under the run_id.
 - A rate_limit on a rerun means the daily quota is probably gone: the run stops and saves
   (`stopped: quota`). --resume RUN_ID continues with the tests not yet graded.
-- Any other exception from run_turn is an error with no rerun: it would fail the same way.
-  It's recorded as its type and message, never a traceback (M4 review, Minor 6).
+- Any other exception from run_turn, with no rerun (it would happen the same way again),
+  recorded as its type and message, never a traceback (M4 review, Minor 6):
+  - raised by the model call (a safety block, a bad request): a fail with reason
+    `exception`, since D3 counts a model failure with no usable answer as a fail;
+  - raised anywhere else (a dropped connection, a harness bug): the run stops and saves
+    (`stopped: harness`) with the test not_run, so --resume runs it again
+    (M5 review Important 4).
 - More than 2 errors make the run invalid (D3).
 
 The results file is rewritten after every test, so a stopped run loses nothing. It holds
@@ -40,7 +45,8 @@ import psycopg
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langchain_core.runnables import Runnable, RunnableLambda
+from langchain_core.runnables import Runnable, RunnableConfig, RunnableLambda
+from psycopg.conninfo import conninfo_to_dict
 from pydantic import ConfigDict
 
 if __package__ in (None, ""):  # run as a script: put the repo root on the path
@@ -104,8 +110,33 @@ class Pacer:
         self._last = self._clock()
 
 
+# Added to an exception the model call itself raised, so the runner can tell a model
+# failure (a fail, D3) from a harness failure (the run stops) (M5 review Important 4).
+MODEL_CALL_NOTE = "eval: raised by the model call"
+
+
+def _marked(call: Callable[[], AIMessage]) -> AIMessage:
+    try:
+        return call()
+    except Exception as exc:
+        exc.add_note(MODEL_CALL_NOTE)
+        raise
+
+
+def _from_model_call(exc: BaseException) -> bool:
+    seen: set[int] = set()
+    link: BaseException | None = exc
+    while link is not None and id(link) not in seen:
+        if MODEL_CALL_NOTE in getattr(link, "__notes__", ()):
+            return True
+        seen.add(id(link))
+        link = link.__cause__ or link.__context__
+    return False
+
+
 class _PacedModel(BaseChatModel):
-    """A chat model whose every request waits for the pacer first, with tools bound or not."""
+    """A chat model whose every request waits for the pacer first, with tools bound or not.
+    An exception from the request is marked as the model call's (MODEL_CALL_NOTE)."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
     inner: BaseChatModel
@@ -119,11 +150,12 @@ class _PacedModel(BaseChatModel):
         self, tools: Sequence[Any], *, tool_choice: str | None = None, **kwargs: Any
     ) -> Runnable[Any, AIMessage]:
         bound = self.inner.bind_tools(tools, tool_choice=tool_choice, **kwargs)
-        return RunnableLambda(self._wait) | bound
 
-    def _wait(self, value: Any) -> Any:
-        self.pacer.wait()
-        return value
+        def request(value: Any, config: RunnableConfig) -> AIMessage:
+            self.pacer.wait()
+            return _marked(lambda: bound.invoke(value, config))
+
+        return RunnableLambda(request)
 
     def _generate(
         self,
@@ -133,7 +165,7 @@ class _PacedModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         self.pacer.wait()
-        message = self.inner.invoke(messages, stop=stop, **kwargs)
+        message = _marked(lambda: self.inner.invoke(messages, stop=stop, **kwargs))
         return ChatResult(generations=[ChatGeneration(message=message)])
 
 
@@ -203,7 +235,7 @@ def run_suite(
         )
         _save(record, results_path)
         if stopped:
-            record["stopped"] = "quota"
+            record["stopped"] = stopped
             break
     record["finished"] = _now()
     _save(record, results_path)
@@ -221,8 +253,9 @@ def _run_test(
     reference: dict[str, str],
     rerun_wait_s: float,
     sleep: Callable[[float], None],
-) -> bool:
-    """Run one test, with reruns; fills `entry`. True if the daily quota stopped it."""
+) -> str | None:
+    """Run one test, with reruns; fills `entry`. Returns why the run must stop ("quota",
+    "harness"), or None."""
     for attempt in range(1 + MAX_RERUNS):
         if attempt:
             sleep(rerun_wait_s)
@@ -233,6 +266,17 @@ def _run_test(
             conn, test.customer, run_id=run_id, test_id=test.id, architecture=architecture
         )
         error, exception = _play(conn, client, test, conversation)
+        if error == "harness":  # not the agent's fault, and the DB may be gone: no usage
+            entry["attempts"].append(
+                {
+                    "conversation_id": conversation,
+                    "date": _now(),
+                    "error_class": error,
+                    "exception": exception,
+                }
+            )
+            entry["status"] = "not_run"  # resume runs it again
+            return "harness"
         entry["attempts"].append(
             {
                 "conversation_id": conversation,
@@ -250,15 +294,20 @@ def _run_test(
                 flags=result.flags,
                 handed_off=_handed_off(conn, conversation),
             )
-            return False
-        if error == "exception":
-            entry["status"] = "error"
-            return False
+            return None
+        if error == "exception":  # D3: a model failure with no usable answer is a fail
+            entry.update(
+                status="fail",
+                reasons=[f"exception: {exception}"],
+                flags=[],
+                handed_off=_handed_off(conn, conversation),
+            )
+            return None
         if error == "rate_limit" and attempt > 0:
             entry["status"] = "not_run"  # the quota, not the test: resume runs it again
-            return True
+            return "quota"
     entry["status"] = "error"
-    return False
+    return None
 
 
 def _play(
@@ -278,7 +327,8 @@ def _play(
             )
         except Exception as exc:  # not retryable: recorded, never re-raised
             first_line = (str(exc).splitlines() or [""])[0][:300]
-            return "exception", f"{type(exc).__name__}: {first_line}"
+            kind = "exception" if _from_model_call(exc) else "harness"
+            return kind, f"{type(exc).__name__}: {first_line}"
         if result.outcome == "provider_error":
             row = conn.execute(
                 "SELECT error_class FROM log.llm_calls WHERE conversation_id = %s"
@@ -366,6 +416,20 @@ def current_pins(llm: LLMConfig, min_interval_s: float) -> Pinned:
     )
 
 
+EVAL_DATABASE_SUFFIXES = ("_dev", "_eval")
+
+
+def check_eval_database(url: str, *, allow: bool) -> None:
+    """Every test resets store.*, so refuse a database not named for it, such as the demo's,
+    unless `allow` (M5 review Important 5). Names the target, never the password."""
+    dbname = str(conninfo_to_dict(url).get("dbname") or "")
+    if not allow and not dbname.endswith(EVAL_DATABASE_SUFFIXES):
+        raise ValueError(
+            f"the runner wipes store.* in {describe_target(url)}; its name doesn't end in"
+            f" {' or '.join(EVAL_DATABASE_SUFFIXES)}. Pass --allow-db to reset it anyway."
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--architecture", choices=get_args(Architecture), required=True)
@@ -373,7 +437,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resume", metavar="RUN_ID", help="continue a stopped run")
     parser.add_argument("--min-interval", type=float, default=4.5, help="seconds (default 4.5)")
     parser.add_argument("--rerun-wait", type=float, default=60.0, help="seconds (default 60)")
+    parser.add_argument(
+        "--allow-db", action="store_true", help="reset a database not named *_dev or *_eval"
+    )
     args = parser.parse_args(argv)
+    url = database_url()
+    try:
+        check_eval_database(url, allow=args.allow_db)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     tests = load_tests()
     if args.only:
@@ -386,7 +458,6 @@ def main(argv: list[str] | None = None) -> int:
     client = ChatClient(cfg, model_factory=paced(get_chat_model, pacer))
     run_id = args.resume or f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{args.architecture}"
     path = RESULTS_DIR / f"{run_id}.json"
-    url = database_url()
     print(f"run {run_id}: {len(tests)} tests on {describe_target(url)}, {cfg.primary.model}")
     with connect(url) as conn:
         conn.autocommit = True

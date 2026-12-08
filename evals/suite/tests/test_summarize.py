@@ -176,6 +176,17 @@ def test_tests_not_run_are_counted_when_the_run_stopped() -> None:
     assert "Stopped by the daily quota: resume with --resume 20261209-100000-router." in text
 
 
+def test_a_harness_stop_is_shown() -> None:
+    run = copy.deepcopy(RUN)
+    run["stopped"] = "harness"
+    run["tests"][4].update(status="not_run", handed_off=None)
+    text = summarize(run)
+    assert (
+        "Stopped by an error outside the model call: fix it, then resume with"
+        " --resume 20261209-100000-router." in text
+    )
+
+
 def test_cli_writes_the_summary_beside_the_results(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

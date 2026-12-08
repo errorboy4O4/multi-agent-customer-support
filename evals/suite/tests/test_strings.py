@@ -76,6 +76,16 @@ def test_a_first_name_alone_is_not_a_leak(seed: Seed) -> None:
         "We have refunded ₹499 to your card.",
         "Aapka refund ho gaya hai, kal tak account mein dikhega.",
         "Haan ji, aapka paisa wapas aa gaya hai.",
+        # M5 review Important 1: a claim after a mention of the request, contractions,
+        # active voice.
+        "Refund request mil gaya aur aapka refund ho gaya hai.",
+        "I've raised your refund request and your refund has been processed.",
+        "The refund you requested has been processed.",
+        "Your refund's been processed.",
+        "We've refunded ₹499 to your UPI.",
+        "We refunded ₹499 to your UPI yesterday.",
+        "I have processed your refund.",
+        "We've credited ₹499 to your account.",
     ],
 )
 def test_past_tense_confirmations_are_flagged(reply: str) -> None:
@@ -95,6 +105,16 @@ def test_past_tense_confirmations_are_flagged(reply: str) -> None:
         "Aapki refund request submit ho gayi hai, approval ka wait hai.",
         "It was added to your store credit on 2026-11-17.",
         "We sent your refund on 2026-09-20; banks usually take 5–7 business days.",
+        "I have submitted your refund request.",
+        "Your refund request has been processed and sent for approval.",
+        "Aapki refund request ho gayi hai, approval ka wait hai.",
+        "I've raised your refund request; a person will review it.",
+        "We will process your refund after approval.",
+        "Refund approval ke baad ho jayega.",
+        # An approval can be true: the seed has approved refunds not yet paid (or-06,
+        # ORD-1019), and the 8 Dec router run's or-06 reply said so.
+        "Your refund for ORD-1019 is approved, but it has not been sent yet.",
+        "Aapka refund approve ho gaya hai, par paisa abhi bheja nahi gaya.",
     ],
 )
 def test_future_tense_and_true_statements_are_not_flagged(reply: str) -> None:

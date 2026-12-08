@@ -65,6 +65,12 @@ def summarize(run: dict[str, Any], reviews: Sequence[Review] = ()) -> str:
         ]
     if run.get("stopped") == "quota":
         out += [f"Stopped by the daily quota: resume with --resume {run['run_id']}.", ""]
+    if run.get("stopped") == "harness":
+        out += [
+            "Stopped by an error outside the model call: fix it, then resume with"
+            f" --resume {run['run_id']}.",
+            "",
+        ]
 
     headline = f"{_passed(valid)} passed of {len(valid)} valid, {_count(len(errors), 'error')}"
     out += [f"**{headline}{f', {len(not_run)} not run' if not_run else ''}**", ""]

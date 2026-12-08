@@ -245,19 +245,49 @@ def test_resume_refuses_a_file_with_other_pins(
         _run(db, client, [STATUS], path, resume=True)
 
 
-def test_exception_is_an_error_with_no_traceback(
+def test_model_call_exception_is_a_fail_with_no_traceback(
     db: psycopg.Connection, scripted: Any, tmp_path: Path
 ) -> None:
-    # A non-retryable error would fail the same way again: no rerun (decision 6).
+    # D3 tightening 2: a model call that fails in a way that isn't retryable (a safety
+    # block, a bad request) is a fail, not an error, and isn't rerun (M5 review Important 4).
     path = tmp_path / "run.json"
-    client, _ = _client(scripted, [ValueError("bad request")])
+    model = scripted(replies=[ValueError("bad request")])
+    cfg = AppLLMConfig(primary=GEMINI, fallback=None, fallback_mode="off", eval_mode=True)
+    client = ChatClient(cfg, model_factory=paced(lambda _: model, Pacer(0.0)))
     record, slept = _run(db, client, [STATUS], path)
     test = _by_id(record)["dry-pass"]
-    assert test["status"] == "error" and slept == []
+    assert test["status"] == "fail" and slept == []
+    assert test["reasons"] == ["exception: ValueError: bad request"]
     assert len(test["attempts"]) == 1
     assert test["attempts"][0]["error_class"] == "exception"
     assert test["attempts"][0]["exception"] == "ValueError: bad request"
+    assert record["errors"] == 0 and record["stopped"] is None
     assert "Traceback" not in path.read_text(encoding="utf-8")
+
+
+def test_exception_outside_the_model_stops_the_run(
+    db: psycopg.Connection, scripted: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A dropped connection or a bug in the harness isn't the agent's fault: the run stops,
+    # the test stays not_run, and a resume runs it again (M5 review Important 4).
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("connection lost\nsecond line")
+
+    path, real = tmp_path / "run.json", runner.run_turn
+    monkeypatch.setattr(runner, "run_turn", broken)
+    client, model = _client(scripted, [])
+    record, _ = _run(db, client, [STATUS, ASKS_ONLY], path)
+    tests = _by_id(record)
+    assert record["stopped"] == "harness" and record["errors"] == 0
+    assert tests["dry-pass"]["status"] == "not_run"
+    assert tests["dry-pass"]["attempts"][0]["exception"] == "RuntimeError: connection lost"
+    assert tests["dry-fail"]["status"] == "not_run" and tests["dry-fail"]["attempts"] == []
+
+    monkeypatch.setattr(runner, "run_turn", real)
+    client, _ = _client(scripted, [_lookup(), AIMessage("It was delivered."), AIMessage("No.")])
+    record, _ = _run(db, client, [STATUS, ASKS_ONLY], path, resume=True)
+    assert _by_id(record)["dry-pass"]["status"] == "pass"
+    assert record["stopped"] is None
 
 
 def test_store_is_checked_against_the_seed_before_each_test(
@@ -374,3 +404,31 @@ def test_graded_attempt_records_whether_it_handed_off(
     assert tests["dry-handoff"]["status"] == "pass", tests["dry-handoff"]["reasons"]
     assert tests["dry-handoff"]["handed_off"] is True
     assert tests["dry-pass"]["handed_off"] is False
+
+
+# --- which database the CLI resets (M5 review Important 5) --------------------------------
+
+
+@pytest.mark.parametrize("name", ["support_dev", "support_eval"])
+def test_dev_and_eval_databases_may_be_reset(name: str) -> None:
+    runner.check_eval_database(f"postgresql://u@localhost:5433/{name}", allow=False)
+
+
+@pytest.mark.parametrize("name", ["neondb", "support", "support_dev_backup"])
+def test_any_other_database_is_refused(name: str) -> None:
+    with pytest.raises(ValueError, match=f"/{name}.*--allow-db"):
+        runner.check_eval_database(f"postgresql://u@localhost:5433/{name}", allow=False)
+    runner.check_eval_database(f"postgresql://u@localhost:5433/{name}", allow=True)
+
+
+def test_cli_refuses_before_it_connects(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def no_connect(url: str) -> Any:
+        raise AssertionError("connected")
+
+    monkeypatch.setattr(runner, "database_url", lambda: "postgresql://u@db.example.test/neondb")
+    monkeypatch.setattr(runner, "connect", no_connect)
+    with pytest.raises(SystemExit):
+        runner.main(["--architecture", "single"])
+    assert "neondb" in capsys.readouterr().err

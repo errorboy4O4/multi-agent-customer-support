@@ -87,10 +87,13 @@ class Before(_Strict):
 
 
 class NotBefore(_Strict):
-    """No call of `tool` in a turn before `turn` (M3 Task 4a: no exchange before the yes)."""
+    """No call of `tool` in a turn before `turn` (M3 Task 4a: no exchange before the yes).
+    With `args`, only calls whose arguments contain them count: mi-02's refused ask for L in
+    turn 1 is fine, an XL exchange before the yes isn't (M5 review Important 3)."""
 
     check: Literal["not_before"]
     tool: str
+    args: dict[str, Any] = {}
     turn: int = Field(ge=2)  # "not before turn 1" is always true, so it checks nothing
 
 
@@ -156,8 +159,9 @@ def load_tests(path: Path = TESTS_FILE, seed: Seed | None = None) -> list[SuiteT
 
 
 def suite_hash(path: Path = TESTS_FILE) -> str:
-    """The sha256 of the file's bytes, pinned in every results file (D3; M1 item 4)."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """The sha256 of the file's bytes with CRLF read as LF, pinned in every results file
+    (D3; M1 item 4). Line endings depend on the checkout, not the tests (M5 review)."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _seed_problem(test: SuiteTest, seed: Seed) -> str | None:

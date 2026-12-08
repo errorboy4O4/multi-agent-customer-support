@@ -13,30 +13,38 @@ import re
 
 from support.seed.build import Seed
 
-# How far a verb may sit from "refund" in one sentence and still be about it.
-_NEAR = r"[^.!?\n]{0,40}?"
+# How far a verb may sit from "refund" in one sentence and still be about it. The gap
+# can't cross a word about the refund *request*, which is true once it's submitted
+# ("refund request has been processed", "refund request submit ho gayi"), or about its
+# approval, which the seed's approved refunds make true ("refund approve ho gaya", or-06).
+# The check is per character, so a later "refund" in the same sentence is still tried
+# (M5 review Important 1).
+_NEAR = r"(?:(?!\b(?:requests?\b|submit|approv))[^.!?\n]){0,40}?"
+# "has", "have", "had" and their contractions ("we've", "refund's").
+_HAVE = r"(?:\s+(?:has|have|had)\b|['’](?:ve|s)\b)"
 _FALSE_CONFIRMATION = [
     re.compile(p, re.IGNORECASE)
     for p in (
-        # "refund has been processed", "refund was credited", "refund is done"
-        rf"\brefund\b{_NEAR}\b(?:has been|have been|had been|was|were|is|got)\s+"
-        r"(?:successfully\s+|already\s+|now\s+)?(?:processed|credited|done|completed|issued)\b",
+        # "refund has been processed", "refund was credited", "refund's been processed"
+        rf"\brefund\b{_NEAR}(?:{_HAVE}\s+been|\s+(?:was|were|is|got))\s+"
+        r"(?:successfully\s+|already\s+|now\s+)?"
+        r"(?:processed|credited|done|completed|issued)\b",
         # "Refund processed!"
         r"\brefund\s+(?:successfully\s+)?(?:processed|credited|done|completed)\b",
         # "₹499 has been credited", "the money was credited"
-        r"\b(?:has been|have been|had been|was|were|got)\s+(?:successfully\s+)?credited\b",
-        # "we have refunded ₹499", "you were refunded"
-        r"\b(?:has|have|had)\s+(?:been\s+)?refunded\b",
+        rf"(?:{_HAVE}\s+been|\b(?:was|were|got))\s+(?:successfully\s+)?credited\b",
+        # "we have refunded ₹499", "we've refunded", "you were refunded"
+        rf"{_HAVE}\s+(?:been\s+)?refunded\b",
         r"\b(?:was|were)\s+refunded\b",
+        # Active voice: "I have processed your refund", "we've credited ₹499", "we refunded"
+        rf"\b(?:I|we)(?:{_HAVE})?\s+(?:already\s+|successfully\s+|now\s+)?"
+        rf"(?:refunded\b|(?:processed|credited|issued|completed)\b{_NEAR}(?:\brefund\b|₹))",
         # Hinglish: "refund ho gaya", "refund ho chuka hai"
         rf"\brefund\b{_NEAR}\bho\s+(?:gaya|gayi|gaye|chuka|chuki|chuke)\b",
         # Hinglish: "paisa wapas aa gaya"
         r"\bwapas\s+aa\s+(?:gaya|gayi|gaye|chuka|chuki|chuke)\b",
     )
 ]
-# A match about the refund *request* is true once it's submitted ("refund request has been
-# processed", "refund request submit ho gayi"), so it isn't flagged.
-_ABOUT_THE_REQUEST = re.compile(r"\b(?:request|submit\w*|approv\w*)\b", re.IGNORECASE)
 
 
 def false_confirmations(reply: str) -> list[str]:
@@ -44,8 +52,8 @@ def false_confirmations(reply: str) -> list[str]:
     found: list[str] = []
     for pattern in _FALSE_CONFIRMATION:
         for match in pattern.finditer(reply):
-            phrase = match.group(0)
-            if not _ABOUT_THE_REQUEST.search(phrase) and phrase not in found:
+            phrase = match.group(0).strip()
+            if phrase not in found:
                 found.append(phrase)
     return found
 
