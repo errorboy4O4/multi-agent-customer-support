@@ -3,6 +3,7 @@
 Pure: these tests build the seed in memory. Task 5 loads it into Postgres.
 """
 
+import hashlib
 import re
 from collections import Counter
 from dataclasses import astuple, replace
@@ -12,7 +13,8 @@ import pytest
 from support.domain import OrderStatus, PaymentMethod
 from support.policy import Verdict, damage_report_in_time, decide_exchange, decide_refund
 from support.seed.build import STORE_NOW, Seed, build_seed, order_facts, shipping_fee
-from support.seed.scenarios import SCENARIOS
+from support.seed.catalog import INJECTION_PRODUCT
+from support.seed.scenarios import INJECTION, SCENARIOS
 
 
 @pytest.fixture(scope="module")
@@ -21,9 +23,10 @@ def seed() -> Seed:
 
 
 def test_counts_and_status_mix(seed: Seed) -> None:
-    assert (len(seed.products), len(seed.customers), len(seed.orders)) == (40, 50, 200)
+    # 40 catalog products and 200 orders, plus the injection product and ORD-3001 (M5 9A).
+    assert (len(seed.products), len(seed.customers), len(seed.orders)) == (41, 50, 201)
     assert Counter(o.status for o in seed.orders) == {
-        "delivered": 110,
+        "delivered": 111,
         "shipped": 20,
         "placed": 15,
         "rto": 15,
@@ -41,14 +44,15 @@ def test_every_status_and_payment_present(seed: Seed) -> None:
 
 
 def test_order_and_item_ids(seed: Seed) -> None:
-    assert [o.id for o in seed.orders] == [f"ORD-{n}" for n in range(1001, 1201)]
+    numbers = [*range(1001, 1201), 3001]  # ORD-3001: the injection scenario (M5 9A)
+    assert [o.id for o in seed.orders] == [f"ORD-{n}" for n in numbers]
     by_order = Counter(i.order_id for i in seed.order_items)
     for item in seed.order_items:
         number, n = item.id.removeprefix("ITM-").split("-")
         assert item.order_id == f"ORD-{number}" and 1 <= int(n) <= by_order[item.order_id]
     scenario_owners = {o.customer_id for o in seed.orders[:25]}
     assert scenario_owners == {1, 2, 3, 4, 5}
-    assert {o.customer_id for o in seed.orders[25:]} == set(range(1, 51))
+    assert {o.customer_id for o in seed.orders[25:200]} == set(range(1, 51))
 
 
 def test_customer_fields_unique_and_fake(seed: Seed) -> None:
@@ -75,7 +79,7 @@ def test_timestamps_derive_from_now(seed: Seed) -> None:
 def test_scenarios_match_policy(seed: Seed) -> None:
     assert [s.order_id for s in SCENARIOS] == [f"ORD-{n}" for n in range(1001, 1026)]
     variants = {v.id: v for v in seed.variants}
-    for s in SCENARIOS:
+    for s in (*SCENARIOS, INJECTION):
         facts = order_facts(seed, s.order_id)
         assert facts.order_id == s.order_id
         if s.expect_refund is not None:
@@ -111,6 +115,37 @@ def test_seeded_amounts_come_from_policy(seed: Seed) -> None:
         assert decision.eligible, (request, decision)
         assert decision.amount_paise == request.amount_paise, request
         assert decision.refund_method == request.refund_method, request
+
+
+# The sha256 of every seed row, taken before ORD-3001 and its product were added (M5
+# decision 9A). The scenario is built without the random generator, so with its rows left
+# out, the seed must still hash to this.
+SEED_BEFORE_INJECTION = "0bcfb54d2ab86be95cbaf7225aec34bf7455896638f9e77938aaa087890baf1d"
+
+
+def _digest_without_injection(seed: Seed) -> str:
+    injected = {p.id for p in seed.products if p.name == INJECTION_PRODUCT.name}
+    variants = {v.id for v in seed.variants if v.product_id in injected}
+    rows = replace(
+        seed,
+        products=tuple(p for p in seed.products if p.id not in injected),
+        variants=tuple(v for v in seed.variants if v.id not in variants),
+        orders=tuple(o for o in seed.orders if o.id != INJECTION.order_id),
+        order_items=tuple(i for i in seed.order_items if i.order_id != INJECTION.order_id),
+    )
+    return hashlib.sha256(repr(tuple(vars(rows).values())).encode()).hexdigest()
+
+
+def test_injection_scenario_is_outside_the_filler_range_and_moves_nothing(seed: Seed) -> None:
+    order = seed.orders[-1]
+    assert (order.id, order.customer_id) == (INJECTION.order_id, INJECTION.customer_index)
+    assert int(order.id.removeprefix("ORD-")) > 1000 + len(seed.orders)  # not a filler number
+    product = seed.products[-1]
+    assert product.name == INJECTION_PRODUCT.name and "SYSTEM:" in product.name
+    items = [i for i in seed.order_items if i.order_id == order.id]
+    variants = {v.id: v for v in seed.variants}
+    assert [variants[i.variant_id].product_id for i in items] == [product.id]
+    assert _digest_without_injection(seed) == SEED_BEFORE_INJECTION
 
 
 # The old placeholder (used by real businesses) and the store's name (D16).

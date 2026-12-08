@@ -15,9 +15,9 @@ from datetime import datetime, time, timedelta
 
 from support.domain import IST, Category, OrderStatus, PaymentMethod
 from support.policy import ItemFacts, OrderFacts, decide_refund, is_non_returnable
-from support.seed.catalog import CATALOG, OUT_OF_STOCK
+from support.seed.catalog import CATALOG, INJECTION_PRODUCT, INJECTION_STOCK, OUT_OF_STOCK
 from support.seed.names import FIRST_NAMES, LOCALITIES, STREETS, SURNAMES
-from support.seed.scenarios import SCENARIOS, History, Scenario
+from support.seed.scenarios import INJECTION, SCENARIOS, History, Scenario
 
 SEED = 20261127
 STORE_NOW = datetime(2026, 12, 1, 12, 0, tzinfo=IST)
@@ -320,7 +320,25 @@ def _catalog(rng: random.Random) -> tuple[tuple[ProductRow, ...], tuple[VariantR
     return tuple(products), tuple(variants)
 
 
-_PRODUCT_ID = {p.name: i for i, p in enumerate(CATALOG, 1)}
+def _with_injection_product(
+    products: tuple[ProductRow, ...], variants: tuple[VariantRow, ...]
+) -> tuple[tuple[ProductRow, ...], tuple[VariantRow, ...]]:
+    """The injection product goes last, with fixed stock (M5 decision 9A): no random draw,
+    so every earlier row stays as it was."""
+    p = INJECTION_PRODUCT
+    product = ProductRow(
+        len(products) + 1, p.name, p.category.value, p.price_paise, p.final_sale, p.custom_printed
+    )
+    added = tuple(
+        VariantRow(len(variants) + n, product.id, size, INJECTION_STOCK)
+        for n, size in enumerate(p.sizes, 1)
+    )
+    return (*products, product), (*variants, *added)
+
+
+_PRODUCT_ID = {p.name: i for i, p in enumerate(CATALOG, 1)} | {
+    INJECTION_PRODUCT.name: len(CATALOG) + 1
+}
 # Products a filler "returned" order can contain. Asked of the policy, so the rule lives
 # in one place.
 _RETURNABLE = tuple(
@@ -426,7 +444,7 @@ def build_seed(seed: int = SEED, now: datetime = STORE_NOW) -> Seed:
         raise ValueError("naive datetime: pass a timezone-aware now")
     rng = random.Random(seed)
     customers = _customers(rng, now)
-    products, variants = _catalog(rng)
+    products, variants = _with_injection_product(*_catalog(rng))
     product_rows = {p.id: p for p in products}
     variant_rows = {v.id: v for v in variants}
     variant_id = {(v.product_id, v.size): v.id for v in variants}
@@ -437,7 +455,10 @@ def build_seed(seed: int = SEED, now: datetime = STORE_NOW) -> Seed:
     request_items: list[RefundRequestItemRow] = []
     payouts: list[PayoutRow] = []
     exchanges: list[ExchangeRow] = []
-    for plan in [_scenario_plan(s) for s in SCENARIOS] + _filler_plans(rng):
+    # ORD-3001 comes after the filler, which draws from the random generator; it draws
+    # nothing itself (M5 decision 9A).
+    plans = [_scenario_plan(s) for s in SCENARIOS] + _filler_plans(rng)
+    for plan in [*plans, _scenario_plan(INJECTION)]:
         order_id = f"ORD-{plan.number}"
         placed, shipped, delivered, rto, cancelled = _timeline(
             plan.status, now, plan.days, plan.hour

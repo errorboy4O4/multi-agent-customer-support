@@ -18,7 +18,7 @@ def test_db_facts_match_seed_facts(conn: psycopg.Connection) -> None:
     # Every refund decision is made from these facts, so the database and the seed must
     # agree on all of them, in item order, for every order.
     seed = build_seed()
-    assert len(seed.orders) == 200
+    assert len(seed.orders) == 201  # 200, plus ORD-3001 (M5 decision 9A)
     for order in seed.orders:
         loaded = load_order_facts(conn, order.customer_id, order.id)
         assert loaded == order_facts(seed, order.id), order.id

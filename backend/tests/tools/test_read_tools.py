@@ -187,10 +187,11 @@ def test_hostile_order_id_is_plain_not_found(live: ToolContext) -> None:
 @pytest.mark.db
 def test_list_my_orders_only_own_orders(conn: psycopg.Connection) -> None:
     result = list_my_orders(_ctx(conn, 1))
-    # ORD-1006 and ORD-1001 were placed at the same moment: the higher ID comes first, so
-    # every eval run sees the same order.
+    # ORD-3001 (M5 decision 9A), ORD-1006 and ORD-1001 were placed at the same moment: the
+    # higher ID comes first, so every eval run sees the same order.
     assert [o["order_id"] for o in result["orders"]] == [
         "ORD-1016",
+        "ORD-3001",
         "ORD-1006",
         "ORD-1001",
         "ORD-1021",
@@ -200,7 +201,7 @@ def test_list_my_orders_only_own_orders(conn: psycopg.Connection) -> None:
         "ORD-1099",
         "ORD-1036",
     ]
-    assert result["orders"][2] == {
+    assert result["orders"][3] == {
         "order_id": "ORD-1001",
         "status": "delivered",
         "placed_on": "2026-11-26",

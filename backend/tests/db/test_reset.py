@@ -112,4 +112,4 @@ def test_db_counts_match_seed(db: psycopg.Connection, seed: Seed) -> None:
     for table in tables:
         expected = len(getattr(seed, SEEDED_TABLES[table])) if table in SEEDED_TABLES else 0
         assert _count(db, table) == expected, table
-    assert (_count(db, "customers"), _count(db, "products"), _count(db, "orders")) == (50, 40, 200)
+    assert (_count(db, "customers"), _count(db, "products"), _count(db, "orders")) == (50, 41, 201)
