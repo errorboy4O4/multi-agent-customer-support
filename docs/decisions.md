@@ -454,6 +454,21 @@ Options considered (for the decisions log):
 
 ---
 
+## D19. Eval model: Gemini 3.5 Flash-Lite on the free tier, for all 6 scored runs (decided 8 Dec 2026, M5 plan Task 8)
+
+- **Settles D4:** the 6 comparison runs (3 single agent, 3 router + specialists; D3 tightening 4) all run on `gemini-3.5-flash-lite`, pinned in `evals/model_check/models.yaml`, on the free tier, with no fallback. No API credit is bought.
+- **Measured basis** (`evals/results/suite/measure.md`, 8 Dec 2026): one measurement run per architecture used 170 and 274 requests and about 0.35M tokens each. Six runs need about 1,164–1,332 requests, so 2.3–2.7 days of the 500-requests-a-day limit: about 3 days at 2 runs a day. The 1.25M input tokens per run estimated in planning (context §5, D4) measured at about 0.3M.
+- **Why:** the harness has already run end to end on this model; no new code is needed before the scored runs; the budget stays at ₹0 (context §5); one pinned model for all 6 runs holds (D3 tightening 4).
+- **Accepted costs:** about 3 days of quota. Gemini server errors (15 of 274 requests in the router measurement run) cause reruns, and a run with more than 2 errors is invalid and must be redone (D3), which can cost a day. Free-tier prompts may be used to improve Google's products; the store data is fake (context §5).
+- **Before the scored runs:** check again that the model is current and the free-tier limits are unchanged (D4 note, D9). Any prompt or test change has to come before run 1: a change after it makes the earlier runs unusable for the comparison.
+
+Options considered (for the decisions log):
+- **A. Gemini 3.5 Flash-Lite, free: chosen.**
+- B. Groq `openai/gpt-oss-120b`, free: about 1.75 days of its 200K-tokens-a-day limit per run, about 10.5 days for 6 runs; not measured on the harness. Rejected.
+- C. Claude Haiku 5.5 with up to $5 of credit ($0.10 / $0.50 per million input / output tokens on 8 Dec 2026; $5 minimum purchase): about $0.31 for 6 runs at the measured token counts, under $1 with a 3x margin. Needs an Anthropic provider, a $5 cap enforced by the eval script (D4) and a measurement run first. Rejected for now: kept as a possible later addition.
+
+---
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.
