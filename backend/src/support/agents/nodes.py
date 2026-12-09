@@ -51,11 +51,11 @@ Route = Literal["orders", "refunds", "technical", "complaint", "human_requested"
 # Decision 10, wording approved by the owner on 7 Dec 2026 (M4 plan, Task 3 Step 3).
 FIXED_REPLIES: dict[str, str] = {
     "handoff": "I've passed this to our support team (reference {handoff_id})."
-    " A person will get back to you here.",
+    " A person will follow up with you.",
     "two_failed": "I couldn't sort this out here, so I've passed it to our support team"
-    " (reference {handoff_id}). A person will get back to you here.",
+    " (reference {handoff_id}). A person will follow up with you.",
     "closed": "This conversation is with our support team now (reference {handoff_id})."
-    " A person will reply here.",
+    " A person will follow up with you.",
     "step_limit": "Sorry, I couldn't finish that. Please try again, or ask to talk to a person.",
     "provider_error": "Sorry, something went wrong on our side. Please try again in a minute.",
     "empty": "Sorry, I don't have an answer for that. Could you ask again in a different way?",

@@ -28,6 +28,7 @@ from support.agents.nodes import (
 from support.db.conversations import Architecture
 from support.db.llm_log import insert_llm_call
 from support.db.messages import Agent, MessageRow, append_message, conversation_info, load_messages
+from support.db.transactions import require_idle_autocommit
 from support.llm.client import ChatClient, Reply
 from support.llm.wrapper import CallRecord
 
@@ -51,9 +52,12 @@ def run_turn(
 ) -> TurnResult:
     """Run one customer turn. Every check happens before anything is saved or a model runs.
 
-    Raises PermissionError if the conversation isn't this customer's (or doesn't exist),
-    and ValueError for a blank message or a conversation with no architecture.
+    Raises RuntimeError unless `conn` is an idle autocommit connection, as its tools need
+    (M4 review Minor 1); PermissionError if the conversation isn't this customer's (or
+    doesn't exist); and ValueError for a blank message or a conversation with no
+    architecture.
     """
+    require_idle_autocommit(conn)
     info = conversation_info(conn, conversation_id)
     if info is None or info[0] != customer_id:
         raise PermissionError("no such conversation for this customer")

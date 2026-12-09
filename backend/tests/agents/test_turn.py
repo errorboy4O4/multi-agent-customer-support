@@ -151,6 +151,22 @@ def test_conversation_without_an_architecture_is_refused(db: psycopg.Connection)
     assert _count(db, "messages", conversation) == 0
 
 
+def test_run_turn_refuses_a_connection_in_a_transaction(db: psycopg.Connection) -> None:
+    # Its tools need an idle autocommit connection; check before anything is saved (M4
+    # review Minor 1, M6 plan Task 1).
+    client, model = _client([AIMessage("orders"), AIMessage("Hi.")])
+    conversation = create_conversation(db, CUSTOMER, architecture="router")
+    db.autocommit = False
+    try:
+        with pytest.raises(RuntimeError, match="autocommit"):
+            _turn(db, client, conversation, "Hello")
+    finally:
+        db.rollback()
+        db.autocommit = True
+    assert model.calls == []
+    assert _count(db, "messages", conversation) == 0
+
+
 @pytest.mark.parametrize("architecture", ARCHITECTURES)
 def test_two_failed_hands_off_on_the_third_turn(
     db: psycopg.Connection, db2: psycopg.Connection, architecture: Architecture
