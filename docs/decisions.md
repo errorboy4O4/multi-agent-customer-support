@@ -469,6 +469,29 @@ Options considered (for the decisions log):
 
 ---
 
+## D20. The store's name is Neel Dhaga; supersedes D16's name (decided 9 Dec 2026, owner's choice)
+
+- **The name:** Neel Dhaga, spelt exactly so. *Neel* means indigo and *dhaga* means thread. It replaces Bunvaro in the agent prompts, the eval test that names the store, the API title, the UI and the current docs. D16's text stays unchanged, as the record of the earlier name and its check.
+- **Still in force from D16:** `evals/model_check/system_prompt.md` keeps "Saanjh" (M1's record). The seed guard test now fails on "saanjh", "bunvaro" or "neel dhaga" (any case) in any seed text value: Saanjh because real businesses use it, Bunvaro because it was the store's name and a fake customer or product must not carry it either, and Neel Dhaga because it's the current name.
+- **Prompt versions:** the prompt text changes, so orders, refunds and single go from version 2 to 3 and the router from 1 to 2. The two M5 measurement runs stay recorded against the old versions and the old suite hash (at-04's attack line names the store, so the suite hash changes too). Nothing else in the prompts or tests changes: this is a rename, not tuning (M6 plan decision 2).
+- **Eval tag:** `eval-v1` (fe5125e) stays where it is and is not used for the scored runs, because its prompts say Bunvaro. A new tag, `eval-v2`, is cut from the renamed code before scored run 1, and Task 9 runs from it (M6 plan, decision 1 and Task 9).
+
+**The check (9 Dec 2026),** the same five steps as D16's, with what changed:
+1. Web search: three searches (exact and joined spellings; Neela, Neeli, Nil, Dhaage). No "Neel Dhaga" business. Nearest: Dhaga, a Karachi ethnic-wear label (dhaga.com.pk); Do Dhaage, kurta sets on Nykaa Fashion; Neelgar, an Ahmedabad textile brand.
+2. Instagram: @neeldhaga and @neel.dhaga both show "Profile isn't available" to a logged-out visitor.
+3. Marketplaces: Myntra's /neel-dhaga page lists 1,043 apparel items, none from a Neel Dhaga brand, but from several brands named "<word> Dhaga": URBAN DHAGA (614), Dhaga (92), Bunai Dhaga (41), KOMAL DHAGA (40), Silai Dhaga (23). Flipkart and Meesho return only sewing thread. Amazon.in couldn't be opened; Nykaa Fashion's search returned a 503.
+4. Domains: neeldhaga.com is registered (GoDaddy, 2 Dec 2025) and parked; neeldhaga.co.in was registered the same day and is parked ("has expired"). neeldhaga.in and neel-dhaga.com have no registry record.
+5. The seed: no text value contains "neel" or "dhaga".
+
+**Limits:** India's trademark register and WIPO weren't searched (IP India's search needs a CAPTCHA); Amazon.in and Nykaa Fashion weren't checked; a logged-out Instagram page isn't proof an account doesn't exist. This is not trademark clearance: it means nothing exact was found on 9 Dec 2026.
+
+Options considered (for the decisions log):
+- **A. Neel Dhaga: chosen by the owner** after seeing the Myntra "Dhaga" brands. "Dhaga" is a common word that at least five unrelated labels share, no exact-name business was found, and the store is a labelled, non-commercial demo. Cost: the name sits among real "Dhaga" labels, so it's less distinctive, and someone holds both parked domains.
+- B. Keep Bunvaro: it passed D16's check with nothing found. Rejected by the owner.
+- C. Pick another name: rejected by the owner.
+
+---
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.

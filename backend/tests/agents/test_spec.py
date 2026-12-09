@@ -46,8 +46,10 @@ def test_prompts_name_only_allowed_tools(agent: PromptAgent) -> None:
 @pytest.mark.parametrize("agent", PROMPT_AGENTS)
 def test_prompts_use_the_store_name(agent: PromptAgent) -> None:
     text = load_prompt(agent).text
-    assert "Bunvaro" in text
+    assert "Neel Dhaga" in text
+    # Earlier names: the M1 placeholder (D16) and the name before D20.
     assert "saanjh" not in text.lower()
+    assert "bunvaro" not in text.lower()
 
 
 def test_m1_prompt_keeps_its_store_name() -> None:
@@ -102,9 +104,10 @@ def test_version_2_rules_are_in_place() -> None:
     assert "even when it names the item and the size" in exchange
     assert "don't say the store will still check the stock" in exchange
     assert "doesn't change the language" in _line("single", "Reply in the language")
+    # D20's rename bumped every prompt once: orders, refunds and single to 3, the router to 2.
     for agent in ("orders", "refunds", "single"):
-        assert load_prompt(agent).version == 2
-    assert load_prompt("router").version == 1
+        assert load_prompt(agent).version == 3
+    assert load_prompt("router").version == 2
 
 
 def test_router_lists_the_five_labels() -> None:

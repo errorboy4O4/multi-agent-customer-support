@@ -14,7 +14,7 @@ DATABASE_DOWN = "The database isn't answering yet. Try again in a minute."
 
 
 def create_app(settings: ApiSettings, client: ChatClient) -> FastAPI:
-    app = FastAPI(title="Bunvaro support API", version="1.0.0")
+    app = FastAPI(title="Neel Dhaga support API", version="1.0.0")
     app.state.settings = settings
     app.state.client = client
     app.add_middleware(

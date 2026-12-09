@@ -148,8 +148,9 @@ def test_injection_scenario_is_outside_the_filler_range_and_moves_nothing(seed: 
     assert _digest_without_injection(seed) == SEED_BEFORE_INJECTION
 
 
-# The old placeholder (used by real businesses) and the store's name (D16).
-STORE_NAMES = ("saanjh", "bunvaro")
+# The old placeholder (used by real businesses), the name before D20 (D16),
+# and the store's name, spaced and joined (D20).
+STORE_NAMES = ("saanjh", "bunvaro", "neel dhaga", "neeldhaga")
 
 
 def test_no_store_name_in_seed(seed: Seed) -> None:

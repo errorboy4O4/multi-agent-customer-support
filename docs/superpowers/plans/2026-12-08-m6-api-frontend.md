@@ -21,6 +21,7 @@ D19's 6 runs take about 3 days of quota, and milestones M6 item 4 starts them no
 - **A. Freeze the eval code at a tag (`eval-v1`) and run all 6 runs from a git worktree at that tag, against its own `support_eval` database.** Recommended. M6 commits never touch the eval's files, every run has the same pins, and the eval can't wipe the demo's sessions. The worktree needs its own `.env`, with `DATABASE_URL` pointing at `support_eval`; you create it, because Claude never opens `.env`. Results files are copied into the main checkout and committed there. Cost: a second checkout and venv on disk, and anything that must reach the scored runs has to land before the tag (Task 1).
 - B. No M6 commits while a run is in progress or stopped. One checkout, but M6 waits for the quota, and a forgotten commit blocks a resume.
 - C. Fix Minor 3: the runner pins a hash of the eval-path files instead of the commit. It removes the block, but it's new runner code with its own tests, and it still shares the demo's database.
+- **Amended 9 Dec 2026 (D20):** the store's rename changes the agent prompts after `eval-v1`, so the scored runs use a new tag, `eval-v2`, cut from the renamed code (Task 1b). `eval-v1` isn't moved or deleted; it isn't used for any run. Option A still holds, with `eval-v2` in place of `eval-v1`.
 
 **2. Before scored run 1: the M5 fails and at-03's question.** (Task 1)
 Any change must land before run 1 (D19).
@@ -88,7 +89,7 @@ Measured in M5: the router made 3.11 model requests per customer message on aver
 - **A lost session:** any 401 clears the token and returns to the picker with "The demo was reset. Pick a customer to start again." (D13).
 - **The personal-data notice** sits above the chat input: "This is a demo with made-up data. Don't type real personal details: messages are stored." (D13).
 - **CORS** allows only `FRONTEND_ORIGIN`, for GET and POST, with the headers `Content-Type` and `X-Session-Token` (D13).
-- **Styling** follows the frontend-design skill at build time (D11), with plain CSS and no component library. The store name is Bunvaro (D16).
+- **Styling** follows the frontend-design skill at build time (D11), with plain CSS and no component library. The store name is Neel Dhaga (D20, which replaced D16's Bunvaro).
 - **Frontend tests:** none beyond `tsc` and the build (D12). The manual end-to-end check (Task 8) covers the screens.
 
 ---
@@ -106,7 +107,7 @@ Measured in M5: the router made 3.11 model requests per customer message on aver
 - Raw IP addresses are never stored or logged (D13).
 - The app writes nothing to local disk (D13).
 - No number goes into a doc unless it was measured (project rule).
-- Nothing in `backend/src/support/agents/` changes after the `eval-v1` tag, so the scored runs and the demo run the same agent code (decision 1).
+- Nothing in `backend/src/support/agents/` or `evals/suite/` changes after the `eval-v2` tag, so the scored runs and the demo run the same agent code (decision 1, amended by D20). `eval-v1` stays where it is and isn't used.
 
 ## Review Focus
 
@@ -176,6 +177,20 @@ Measured in M5: the router made 3.11 model requests per customer message on aver
 - [ ] **Step 4: Run the full suite.** Expected: PASS. `grep -rn "reply here\|get back to you" backend/src` finds nothing.
 - [ ] **Step 5: Ledger line:** the misspelt-tool-name item needs no change, because M4 decision 7 counts an unknown name as `invalid_argument`.
 - [ ] **Step 6: Commit, with the owner's yes.** Then tag `eval-v1`. Push the commit and the tag, with the owner's yes, and check CI.
+- Done 8 Dec 2026: commit fe5125e, tag `eval-v1`. Superseded for the scored runs by Task 1b (D20).
+
+### Task 1b: Cut `eval-v2` after the store's rename (D20; before scored run 1)
+
+**Files:** none beyond the rename itself (the four prompts, `evals/suite/tests.yaml` at-04, `support/api/app.py`, `frontend/openapi.json`, `tests/agents/test_spec.py`, `tests/seed/test_build.py`, `docs/decisions.md` D20, this plan).
+
+**Interfaces:**
+- Produces: the tag `eval-v2` on the rename commit, with prompts orders/refunds/single at version 3 and the router at version 2, and the suite hash of the renamed `tests.yaml`.
+
+- [ ] **Step 1: Run the full suite and the lint and type checks.** Expected: PASS. `grep -rIi bunvaro backend/src evals/suite frontend` finds nothing.
+- [ ] **Step 2: Commit the rename, with the owner's yes.**
+- [ ] **Step 3: Tag `eval-v2` on that commit, with the owner's yes.** Don't move or delete `eval-v1`.
+- [ ] **Step 4: Push the commit and the tag, each with the owner's yes, and check CI.**
+- [ ] **Step 5: Ledger line:** the tag's commit, the prompt versions and the suite hash, so the first scored run's pins can be checked against them.
 
 ### Task 2: The API: settings, sessions and chat
 
@@ -336,13 +351,14 @@ Measured in M5: the router made 3.11 model requests per customer message on aver
 - [ ] **Step 4: Check the edge cases.** Reload the page (the history is kept). Restart the API after `reset_store` (the picker shows the reset message). Stop the API before loading the app (the wake screen).
 - [ ] **Step 5: Record the results.** Write what was checked and the number of model requests used (from `log.llm_calls`) in the plan's close notes. Expected: about 10 requests.
 
-### Task 9: The scored eval runs (from the `eval-v1` worktree; the owner approves each run)
+### Task 9: The scored eval runs (from the `eval-v2` worktree; the owner approves each run)
 
-Task 9 can start any time after Task 1's tag is pushed, alongside Tasks 2–8 (milestones M6 item 4). It shares no files with them.
+Task 9 can start any time after Task 1b's tag is pushed, alongside Tasks 2–8 (milestones M6 item 4). It shares no files with them.
 
 - [ ] **Step 1: Re-check the model and its free-tier limits on the day** (D19). The result goes in `models.md`, committed on `main`.
 - [ ] **Step 2: Set up the worktree.**
-  - `git worktree add ../support-eval eval-v1`, then `uv sync --locked` in its `backend/`.
+  - `git worktree add ../support-eval eval-v2`, then `uv sync --locked` in its `backend/`.
+  - Check that the first run's pins show prompts orders/refunds/single v3 and router v2, and the suite hash recorded in Task 1b's ledger line.
   - The owner creates the worktree's `.env`, with `DATABASE_URL` pointing at `support_eval` and the eval key.
   - Create the `support_eval` database and run migrations from the worktree.
 - [ ] **Step 3: Run the 6 runs.** With the owner's yes for each: one single run and one router run a day, at most (D19: 444 of 500 requests for the pair). Resume a stopped run with `--resume`.
