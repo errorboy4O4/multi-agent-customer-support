@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neel Dhaga — needle-woven wordmark</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- Mockup only: the build self-hosts Fraunces and Public Sans (both SIL OFL 1.1). No animation library. -->
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,600,100&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #fbfbf9; --ink: #1a1c21; --muted: #5d6270; --line: #e4e6ea; --agent: #f1f2f4;
+  --indigo: #24346e; --neel: #3d56b8; --steel: #7a8090;
+  --display: "Fraunces", Georgia, serif; --text: "Public Sans", system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+body { font: 16px/1.55 var(--text); color: var(--ink); background: var(--bg); }
+body[data-view="landing"] .chat, body[data-view="chat"] .landing { display: none; }
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+
+/* The wordmark is an SVG built from the font, so the needle can follow the letters. */
+.mark svg { display: block; overflow: visible; }
+.mark .neel { fill: var(--neel); }
+.mark .ink { fill: var(--ink); }
+.mark .stitch { fill: none; stroke: var(--ink); }
+.mark .under { stroke: var(--neel); fill: none; }
+.mark .thread { stroke: var(--ink); fill: none; stroke-linecap: round; } /* black thread: it sews the black letters */
+.mark .needle { fill: var(--steel); }
+.mark .eye { fill: var(--bg); }
+.mark text { font-family: var(--display); font-weight: 600; font-variation-settings: "SOFT" 100; }
+
+/* ---------- Landing: where the site opens (the customer picker) ---------- */
+.landing { min-height: 100vh; display: grid; place-items: center; padding: 48px 20px; }
+.landing-inner { width: min(520px, 100%); }
+.landing .mark { margin-bottom: 18px; }
+.landing p.lede { color: var(--muted); margin-bottom: 28px; }
+.landing h2 { font-size: 14px; font-weight: 600; color: var(--muted); margin-bottom: 10px; }
+.people { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 22px; }
+.people button { text-align: left; padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }
+.people button:hover { border-color: #c9ccd3; }
+.notice { font-size: 13px; color: var(--muted); }
+
+/* ---------- Chat: the header mark is static ---------- */
+.chat { height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
+.top { border-bottom: 1px solid var(--line); }
+.top-inner { width: min(760px, 100% - 40px); margin: 0 auto; height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.who { display: flex; align-items: center; gap: 14px; font-size: 14px; color: var(--muted); }
+.who strong { color: var(--ink); font-weight: 600; white-space: nowrap; }
+.ghost { white-space: nowrap; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); font-size: 14px; }
+.log-inner { width: min(680px, 100% - 40px); margin: 0 auto; padding: 32px 0 20px; display: flex; flex-direction: column; gap: 10px; }
+.msg { max-width: min(58ch, 85%); padding: 10px 15px; border-radius: 18px; }
+.msg.you { align-self: flex-end; background: var(--indigo); color: #fff; }
+.msg.agent { align-self: flex-start; background: var(--agent); }
+.composer { width: min(680px, 100% - 40px); margin: 0 auto; padding: 12px 0 24px; }
+.composer .notice { margin-bottom: 8px; }
+.row { display: flex; gap: 8px; }
+.row input { flex: 1; min-width: 0; font: inherit; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.send { padding: 0 20px; border: 0; border-radius: 12px; background: var(--indigo); color: #fff; font-weight: 600; }
+@media (max-width: 600px) {
+  .people { grid-template-columns: 1fr; }
+  .top-inner, .log-inner, .composer { width: calc(100% - 32px); }
+  .who .as, .ghost .long { display: none; }
+}
+
+/* Mockup-only control, not part of the design. */
+.replay { position: fixed; right: 12px; bottom: 12px; font-size: 12px; padding: 4px 10px; border: 1px dashed #c9ccd3; border-radius: 6px; background: #fff; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="landing">
+  <div class="landing-inner">
+    <div class="mark" id="hero-mark" data-size="64" data-animate="true"></div>
+    <p class="lede">Customer support for a fictional Indian fashion store. Pick a demo customer to start a chat.</p>
+    <h2>Chat as</h2>
+    <div class="people">
+      <button>Aarav Reddy</button><button>Diya Krishnan</button><button>Kabir Verma</button>
+      <button>Ananya Mishra</button><button>Vihaan Yadav</button><button>Ishita Kulkarni</button>
+    </div>
+    <p class="notice">This is a demo with made-up data. Don't type real personal details: messages are stored.</p>
+  </div>
+</main>
+
+<main class="chat">
+  <header class="top">
+    <div class="top-inner">
+      <div class="mark" data-size="26"></div>
+      <div class="who"><span><span class="as">Chatting as </span><strong>Kabir Verma</strong></span><button class="ghost" type="button" aria-label="Switch customer">Switch<span class="long"> customer</span></button></div>
+    </div>
+  </header>
+  <section class="log" aria-label="Conversation">
+    <div class="log-inner">
+      <div class="msg you">The linen shorts from ORD-1018 don't fit. Can I get my money back?</div>
+      <div class="msg agent">I've raised a refund request for the Linen Shorts (M) in ORD-1018: ₹899.00 to your original payment method. Someone on our team checks every refund before it's paid, so the money hasn't been sent yet.</div>
+    </div>
+  </section>
+  <form class="composer" onsubmit="return false">
+    <p class="notice">This is a demo with made-up data. Don't type real personal details: messages are stored.</p>
+    <div class="row"><input aria-label="Your message" placeholder="Ask about an order, a return or a refund"><button class="send">Send</button></div>
+  </form>
+</main>
+
+<button class="replay" id="replay" type="button">Replay (mockup only)</button>
+
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const q = new URLSearchParams(location.search);
+function view() { document.body.dataset.view = location.hash.slice(1) || "landing"; }
+view(); addEventListener("hashchange", view);
+
+const clamp = (x) => Math.min(1, Math.max(0, x));
+const easeInOut = (x) => x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+
+// How a hand would sew each letter, in letter space:
+// u runs 0..1 across the letter's advance box; v is height with the baseline at 0 and the x-height at 1.
+// A is the ascender and D the descender, both in x-heights. Each letter is a list of strokes;
+// a stroke is drawn smooth, and strokes are joined by a straight pull of the thread.
+const LETTERS = {
+  d: (A) => [
+    [[0.72, 0.84], [0.47, 1.0], [0.2, 0.84], [0.1, 0.5], [0.2, 0.14], [0.47, 0.0], [0.72, 0.14]],
+    [[0.8, 0.02], [0.8, A * 0.5], [0.8, A * 0.97]],
+  ],
+  h: (A) => [
+    [[0.2, A * 0.97], [0.2, A * 0.5], [0.2, 0.02]],
+    [[0.2, 0.68], [0.4, 0.96], [0.64, 0.95], [0.78, 0.7], [0.79, 0.02]],
+  ],
+  a: () => [
+    [[0.18, 0.78], [0.38, 0.98], [0.62, 0.97], [0.76, 0.74], [0.77, 0.3], [0.84, 0.02]],
+    [[0.76, 0.56], [0.45, 0.5], [0.18, 0.36], [0.16, 0.1], [0.42, 0.0], [0.74, 0.18]],
+  ],
+  // Fraunces' g is two-storey: a small upper bowl, a link, a closed lower loop, and an ear.
+  g: (A, D) => [
+    [[0.68, 0.92], [0.44, 1.0], [0.22, 0.86], [0.17, 0.62], [0.27, 0.4], [0.47, 0.33], [0.68, 0.44], [0.73, 0.68], [0.68, 0.92]],
+    [[0.33, 0.35], [0.2, 0.18], [0.36, 0.05], [0.68, 0.03], [0.88, D * 0.25], [0.84, D * 0.72], [0.5, D * 0.97], [0.16, D * 0.8], [0.12, D * 0.42], [0.3, D * 0.1]],
+    [[0.7, 0.9], [0.84, 1.0], [0.95, 0.98]],
+  ],
+};
+
+function el(name, attrs, parent) {
+  const n = document.createElementNS(NS, name);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+
+// Catmull-Rom through the points, as cubic Bezier segments.
+function smooth(pts) {
+  let d = `L${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${p2[0]} ${p2[1]}`;
+  }
+  return d;
+}
+
+function fontMetrics(F) {
+  const c = document.createElement("canvas").getContext("2d");
+  c.font = `600 ${F}px Fraunces`;
+  return {
+    xh: c.measureText("x").actualBoundingBoxAscent,
+    asc: c.measureText("d").actualBoundingBoxAscent,
+    desc: c.measureText("g").actualBoundingBoxDescent,
+  };
+}
+
+function buildMark(host) {
+  host.textContent = "";
+  const F = (host.dataset.animate && q.get("size") ? Number(q.get("size")) : Number(host.dataset.size)) * (innerWidth <= 600 ? 0.72 : 1);
+  const svg = el("svg", { role: "img", "aria-label": "Neel Dhaga" }, host);
+  const { xh, asc, desc } = fontMetrics(F);
+  const A = asc / xh, D = -desc / xh;
+
+  const x0 = 1, base = asc + F * 0.08;
+  const neel = el("text", { x: x0, y: base, "font-size": F, class: "neel" }, svg); neel.textContent = "neel";
+  const neelW = neel.getComputedTextLength();
+  const dx = x0 + neelW + F * 0.26;
+  // Measure each letter of "dhaga" inside the whole word, so kerning stays as the font sets it.
+  const probe = el("text", { x: dx, y: base, "font-size": F, class: "ink", opacity: 0 }, svg); probe.textContent = "dhaga";
+  const boxes = [...probe.textContent].map((_, i) => ({ x: probe.getStartPositionOfChar(i).x, w: probe.getExtentOfChar(i).width }));
+  const dhagaW = probe.getComputedTextLength();
+  if (q.has("debug")) { probe.setAttribute("opacity", 0.18); } else probe.remove();
+
+  const uy = base + F * 0.26;
+  const W = dx + dhagaW + F * 0.5, top = -F * 0.55, H = uy + F * 0.2 - top;
+  svg.setAttribute("viewBox", `0 ${top} ${W} ${H}`);
+  svg.setAttribute("width", W); svg.setAttribute("height", H);
+  const id = Math.random().toString(36).slice(2, 7);
+  const defs = el("defs", {}, svg);
+
+  // The stitched underline is part of the finished mark, so it's there from the start.
+  const ud = `${(F * 0.12).toFixed(2)} ${(F * 0.08).toFixed(2)}`;
+  el("line", { x1: x0, y1: uy, x2: dx + dhagaW, y2: uy, class: "under", "stroke-width": Math.max(1, F * 0.03), "stroke-dasharray": ud }, svg);
+
+  const toXY = (box) => ([u, v]) => [box.x + box.w * (0.04 + u * 0.92), base - v * xh];
+  const letters = [..."dhaga"].map((ch, i) => {
+    const strokes = LETTERS[ch](A, D).map((s) => s.map(toXY(boxes[i])));
+    // The needle path joins the strokes; between strokes the needle passes under the cloth, so no stitches there.
+    const parts = strokes.map((s) => smooth(s).slice(1));
+    const d = "M" + parts.join(" L"), dStitch = "M" + parts.join(" M");
+    const fill = el("text", { x: boxes[i].x, y: base, "font-size": F, class: "ink", opacity: 0 }, svg); fill.textContent = ch;
+    const geo = el("path", { d, fill: "none", stroke: "none" }, defs);
+    // Black running stitches along the path, revealed by a mask that grows with the needle.
+    const m = el("mask", { id: `m${i}${id}`, maskUnits: "userSpaceOnUse", x: 0, y: top, width: W, height: H }, defs);
+    const len = geo.getTotalLength();
+    const reveal = el("path", { d, fill: "none", stroke: "#fff", "stroke-width": F * 0.08, "stroke-linecap": "round", "stroke-dasharray": `${len} ${len}`, "stroke-dashoffset": len }, m);
+    const stitch = el("path", { d: dStitch, class: "stitch", "stroke-width": Math.max(1, F * 0.03), "stroke-dasharray": `${(F * 0.07).toFixed(2)} ${(F * 0.05).toFixed(2)}`, mask: `url(#m${i}${id})` }, svg);
+    if (q.has("debug")) el("path", { d: dStitch, fill: "none", stroke: "#e00", "stroke-width": 2.5 }, svg);
+    return { geo, len, reveal, stitch, fill, start: geo.getPointAtLength(0), end: geo.getPointAtLength(len) };
+  });
+
+  // Hops: between letters the needle lifts over the fabric to the next letter's first stitch.
+  const hops = letters.slice(1).map((L, i) => {
+    const a = letters[i].end, b = L.start, cy = base - A * xh * 1.15;
+    const geo = el("path", { d: `M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${cy} ${b.x} ${b.y}`, fill: "none" }, defs);
+    return { geo, len: geo.getTotalLength() };
+  });
+
+  // The timeline: sewing speed is constant per pixel; hops are quicker.
+  const SEW = 0.27 * 1000 / F, HOP = 0.16 * 1000 / F; // ms per px, so the whole run takes the same time at any size
+  const segs = [];
+  let t = 120;
+  letters.forEach((L, i) => {
+    segs.push({ kind: "sew", L, t0: t, t1: (t += L.len * SEW) });
+    if (hops[i]) segs.push({ kind: "hop", H: hops[i], t0: t, t1: (t += hops[i].len * HOP) });
+  });
+  const travelEnd = t, FILL = 220, EXIT = 360;
+  const total = travelEnd + Math.max(EXIT, FILL + 200);
+
+  // The needle: tip at the origin, eye along +x; rotated so the eye sits up and behind.
+  const Ln = F * 0.75, w = F * 0.032;
+  const thread = el("path", { class: "thread", "stroke-width": Math.max(1, F * 0.022) }, svg);
+  const needle = el("g", {}, svg);
+  el("path", { class: "needle", d: `M0 0 L${Ln} ${-w} Q${Ln + w * 1.6} 0 ${Ln} ${w} Z` }, needle);
+  el("ellipse", { class: "eye", cx: Ln * 0.88, cy: 0, rx: F * 0.04, ry: F * 0.011 }, needle);
+
+  function pointAt(time) {
+    if (time <= segs[0].t0) return { p: letters[0].start, dir: 0, sewing: false };
+    for (const s of segs) {
+      if (time <= s.t1) {
+        const k = (time - s.t0) / (s.t1 - s.t0);
+        const geo = s.kind === "sew" ? s.L.geo : s.H.geo, len = s.kind === "sew" ? s.L.len : s.H.len;
+        const l = (s.kind === "hop" ? easeInOut(k) : k) * len;
+        const p = geo.getPointAtLength(l), p2 = geo.getPointAtLength(Math.min(len, l + 1));
+        return { p, dir: Math.atan2(p2.y - p.y, p2.x - p.x), sewing: s.kind === "sew", l };
+      }
+    }
+    return { p: letters[letters.length - 1].end, dir: 0, sewing: false };
+  }
+
+  function frame(time) {
+    // Stitches drawn so far, and each letter's fill once its stitching is done.
+    for (const s of segs) {
+      if (s.kind !== "sew") continue;
+      const k = clamp((time - s.t0) / (s.t1 - s.t0));
+      s.L.reveal.setAttribute("stroke-dashoffset", s.L.len * (1 - k));
+      const f = clamp((time - s.t1) / FILL);
+      s.L.fill.setAttribute("opacity", f);
+      s.L.stitch.style.opacity = String(1 - clamp((time - s.t1 - 120) / FILL));
+    }
+    const { p, dir, sewing, l = 0 } = pointAt(time);
+    const e = clamp((time - travelEnd) / EXIT);
+    // Stitching: the needle goes in and out of the cloth along its own axis, once per stitch.
+    const tilt = sewing ? Math.cos(dir) * 8 : 0;
+    const ang = (180 + 62 + tilt) * Math.PI / 180;
+    const dip = sewing ? (Math.sin(l / (F * 0.12) * Math.PI) * 0.5 + 0.5) * F * 0.09 : 0;
+    const tx = p.x - Math.cos(ang) * dip + e * F * 0.3, ty = p.y - Math.sin(ang) * dip - e * F * 0.8;
+    needle.setAttribute("transform", `translate(${tx} ${ty}) rotate(${(ang * 180) / Math.PI})`);
+    needle.style.opacity = String(1 - e);
+    // The black thread runs from the last stitch up through the eye.
+    const eyeX = tx + Math.cos(ang) * Ln * 0.88, eyeY = ty + Math.sin(ang) * Ln * 0.88;
+    thread.setAttribute("d", `M${p.x} ${p.y} Q${(p.x + eyeX) / 2 - F * 0.15} ${(p.y + eyeY) / 2 + F * 0.1} ${eyeX} ${eyeY}`);
+    thread.style.opacity = String(time < 120 ? 0 : 1 - e);
+  }
+  return { frame, total };
+}
+
+let running = 0;
+// Build a mark only when its screen is showing: hidden SVG text can't be measured.
+function play(onlyStatic) {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.querySelectorAll(".mark").forEach((host) => {
+    if (host.offsetParent === null) return;
+    const animate = host.dataset.animate === "true" && !reduce;
+    if (onlyStatic && (animate || host.firstChild)) return;
+    const m = buildMark(host);
+    if (q.has("at")) { m.frame(Number(q.get("at")) * m.total); return; } // freeze a frame for screenshots
+    if (!animate) { m.frame(m.total); return; }
+    const id = ++running, start = performance.now();
+    const tick = (now) => { if (id !== running) return; const t = now - start; m.frame(t); if (t < m.total) requestAnimationFrame(tick); };
+    m.frame(0); requestAnimationFrame(tick);
+    // If animation frames never run (a hidden tab), still end on the finished mark.
+    setTimeout(() => { if (id === running) m.frame(m.total); }, m.total + 400);
+    window.__markTotal = Math.round(m.total);
+  });
+}
+// Measure only after the exact face is loaded; fonts.ready alone can resolve before Fraunces is requested.
+const fontsLoaded = document.fonts.load('600 16px "Fraunces"').then(() => document.fonts.ready);
+fontsLoaded.then(() => play(false));
+addEventListener("hashchange", () => fontsLoaded.then(() => play(true)));
+document.getElementById("replay").addEventListener("click", () => play(false));
+</script>
+</body>
+</html>

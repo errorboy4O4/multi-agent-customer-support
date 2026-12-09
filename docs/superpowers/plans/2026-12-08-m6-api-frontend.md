@@ -301,8 +301,14 @@ Measured in M5: the router made 3.11 model requests per customer message on aver
 ### Task 6: The customer app and frontend CI
 
 **Files:**
-- Create: `frontend/` (Vite `react-ts`, pinned by `package-lock.json`), `frontend/.nvmrc` (`24`), `src/api/client.ts`, `src/api/schema.d.ts` (generated), `src/components/WakeScreen.tsx`, `src/pages/Picker.tsx`, `src/pages/Chat.tsx`, `src/App.tsx`
+- Create: `frontend/` (Vite `react-ts`, pinned by `package-lock.json`), `frontend/.nvmrc` (`24`), `src/api/client.ts`, `src/api/schema.d.ts` (generated), `src/components/WakeScreen.tsx`, `src/components/Wordmark.tsx`, `src/pages/Picker.tsx`, `src/pages/Chat.tsx`, `src/App.tsx`
 - Modify: `.github/workflows/ci.yml` (a `frontend` job)
+- Reference: `docs/design/needle-wordmark.html` (the approved mockup; its `?at=`, `?size=`, `?debug` and Replay button are mockup-only)
+
+**Design (approved by the owner, 9 Dec 2026):**
+- Layout: the minimal direction (mockup E). Warm off-white `#fbfbf9`, ink `#1a1c21`, a thin divider under the header, plain identity text and a "Switch customer" button ("Switch" under 600 px, keeping the accessible name), normal rounded bubbles. Indigo `#24346e` only for customer messages, links and Send; agent replies light grey. No bands, textures, gradients, attachment icon or decorative icons. The staff table is dense.
+- Wordmark (option 3): "neel dhaga" in lowercase Fraunces (weight 600, SOFT 100); "neel" `#3d56b8`, "dhaga" ink; a dashed stitch underline under the whole name. Body text in Public Sans. Both fonts are SIL OFL 1.1 and self-hosted; how they're installed is decided with the owner at Step 1.
+- Needle intro: on the Picker only, once per load. A needle sews each letter of "dhaga" in black thread along a hand-drawn path, and each letter fills once it's sewn. About 3.7 s, plain SVG and `requestAnimationFrame` with no animation library. It doesn't block the customer buttons. With `prefers-reduced-motion` it shows the finished mark. A timer draws the finished mark if animation frames never run (a hidden tab). The SVG has `role="img"` and `aria-label="Neel Dhaga"`. The chat header shows the static mark.
 
 **Interfaces:**
 - Consumes: Task 2's routes, typed through `schema.d.ts`.
