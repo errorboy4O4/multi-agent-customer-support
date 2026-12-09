@@ -1,6 +1,7 @@
 """The visitor's routes: health, the picker, sessions and chat (M6 plan, Task 2).
 
-POST /chat checks, in order: the token, the text, the turn lock, then (Task 3) the caps.
+POST /chat checks, in order: the token, the text, the turn lock, then the caps (counted
+under the lock, so two messages at once can't both pass at the last one).
 Nothing is saved and no model runs until all of them pass.
 """
 
@@ -23,7 +24,7 @@ from support.api.models import (
     SessionRequest,
     SessionResponse,
 )
-from support.api.quota import hash_ip
+from support.api.quota import check_caps, hash_ip
 from support.api.sessions import start_session
 from support.db.messages import load_messages
 from support.seed.build import STORE_NOW
@@ -35,6 +36,7 @@ router = APIRouter()
 TURN_LOCK = 6
 NO_CUSTOMER = "No such customer."
 STILL_ANSWERING = "Still answering your last message. Wait for the reply, then send again."
+LIMIT_REACHED = "Demo limit reached, try again tomorrow."
 
 
 @router.get("/health")
@@ -97,13 +99,22 @@ def history(session: CurrentSession, conn: Conn) -> History:
     responses={
         401: {"description": "Unknown session"},
         409: {"description": STILL_ANSWERING},
+        429: {"description": LIMIT_REACHED},
     },
 )
-def chat(body: ChatRequest, session: CurrentSession, conn: Conn, client: Client) -> ChatResponse:
+def chat(
+    body: ChatRequest,
+    session: CurrentSession,
+    conn: Conn,
+    client: Client,
+    settings: Settings,
+) -> ChatResponse:
     customer_id, conversation_id = session
     if not _try_lock(conn, conversation_id):
         raise HTTPException(409, STILL_ANSWERING)
     try:
+        if _over_a_cap(conn, conversation_id, settings):
+            raise HTTPException(429, LIMIT_REACHED)
         reply: str
         outcome: Outcome
         try:
@@ -129,6 +140,18 @@ def chat(body: ChatRequest, session: CurrentSession, conn: Conn, client: Client)
     return ChatResponse(
         reply=reply, outcome=outcome, handoff_id=handoff, closed=handoff is not None
     )
+
+
+def _over_a_cap(conn: psycopg.Connection, conversation_id: int, settings: Settings) -> bool:
+    """The per-IP count uses the address hashed when the session started (decision 7)."""
+    row = conn.execute(
+        "SELECT ip_hash FROM log.conversations WHERE id = %s", (conversation_id,)
+    ).fetchone()
+    ip_hash = "" if row is None or row[0] is None else str(row[0])
+    reached = check_caps(conn, conversation_id=conversation_id, ip_hash=ip_hash, caps=settings.caps)
+    if reached is not None:
+        logger.info("cap reached: %s, conversation %s", reached, conversation_id)
+    return reached is not None
 
 
 def _try_lock(conn: psycopg.Connection, conversation_id: int) -> bool:

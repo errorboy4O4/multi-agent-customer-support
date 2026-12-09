@@ -1,6 +1,19 @@
-"""IP hashing (M6 plan, decision 8). Task 3 adds the caps."""
+"""IP hashing and the quota caps (M6 plan, decisions 7 and 8; D13)."""
 
+import uuid
+
+import psycopg
+import pytest
+from api_helpers import chat_client, settings_for, start
+from fakes import ScriptedChatModel
+from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
+
+from support.api.app import create_app
 from support.api.quota import hash_ip
+from support.api.settings import Caps
+from support.db.conversations import create_conversation
+from support.db.messages import MessageRow, append_message
 
 
 def test_hash_ip_is_keyed() -> None:
@@ -9,3 +22,120 @@ def test_hash_ip_is_keyed() -> None:
     assert first != hash_ip("203.0.113.7", "key-two")
     assert first != hash_ip("203.0.113.8", "key-one")
     assert "203.0.113.7" not in first and len(first) == 64  # hex SHA-256
+
+
+# The caps (D13; M6 plan, decision 7; Review Focus 5). The log tables are never cleared
+# between tests, so each test gets its own IP hash key, or measures the total first.
+
+LIMIT = "Demo limit reached, try again tomorrow."
+WIDE = 10_000
+
+
+def _api(
+    fresh_db: str, model: ScriptedChatModel, caps: Caps, ip_key: str | None = None
+) -> TestClient:
+    settings = settings_for(fresh_db, caps, ip_key=ip_key or f"cap-test-{uuid.uuid4().hex}")
+    return TestClient(create_app(settings, chat_client(model)))
+
+
+def _send(api: TestClient, headers: dict[str, str], model: ScriptedChatModel) -> int:
+    model.replies.extend([AIMessage("orders"), AIMessage("Hi.")])
+    response = api.post("/api/chat", headers=headers, json={"text": "Hello"})
+    if response.status_code == 429:
+        assert response.json() == {"detail": LIMIT}
+        model.replies.clear()  # the model was never called
+    return response.status_code
+
+
+def _live_total(db: psycopg.Connection) -> int:
+    """Customer messages in the last 24 hours outside the evals: what the total cap counts."""
+    row = db.execute(
+        "SELECT count(*) FROM log.messages m JOIN log.conversations c"
+        " ON c.id = m.conversation_id WHERE m.role = 'user'"
+        " AND m.created_at > now() - interval '24 hours'"
+        " AND c.run_id IS NULL AND c.test_id IS NULL"
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+@pytest.mark.db
+def test_message_over_the_session_cap_is_429_before_any_model_call(
+    db: psycopg.Connection, fresh_db: str
+) -> None:
+    model = ScriptedChatModel(replies=[])
+    with _api(fresh_db, model, Caps(per_session=2, per_ip=WIDE, total=WIDE)) as api:
+        headers = start(api)
+        assert [_send(api, headers, model) for _ in range(3)] == [200, 200, 429]
+    assert len(model.calls) == 4  # two turns, router and specialist each
+    row = db.execute(
+        "SELECT count(*) FROM log.messages m JOIN store.sessions s"
+        " ON s.conversation_id = m.conversation_id WHERE s.token = %s AND m.role = 'user'",
+        (headers["X-Session-Token"],),
+    ).fetchone()
+    assert row == (2,)  # the refused message wasn't saved
+
+
+@pytest.mark.db
+def test_ip_cap_counts_across_sessions(db: psycopg.Connection, fresh_db: str) -> None:
+    model = ScriptedChatModel(replies=[])
+    with _api(fresh_db, model, Caps(per_session=WIDE, per_ip=2, total=WIDE)) as api:
+        first, second = start(api, 1), start(api, 2)
+        assert _send(api, first, model) == 200
+        assert _send(api, second, model) == 200
+        assert _send(api, second, model) == 429
+        assert _send(api, start(api, 3), model) == 429  # a new session doesn't reset it
+
+
+@pytest.mark.db
+def test_total_cap_ignores_eval_conversations(db: psycopg.Connection, fresh_db: str) -> None:
+    model = ScriptedChatModel(replies=[])
+    caps = Caps(per_session=WIDE, per_ip=WIDE, total=_live_total(db) + 1)
+    for marker in ({"run_id": "cap-test-run"}, {"test_id": "cap-test"}):
+        evals = create_conversation(db, 1, architecture="router", **marker)
+        for _ in range(5):
+            append_message(db, evals, MessageRow(role="user", content="eval message"))
+    with _api(fresh_db, model, caps) as api:
+        headers = start(api)
+        assert _send(api, headers, model) == 200
+        assert _send(api, start(api, 2), model) == 429  # the total counts every visitor
+
+
+@pytest.mark.db
+def test_refused_messages_dont_count(
+    db: psycopg.Connection, db2: psycopg.Connection, fresh_db: str
+) -> None:
+    model = ScriptedChatModel(replies=[])
+    with _api(fresh_db, model, Caps(per_session=1, per_ip=WIDE, total=WIDE)) as api:
+        headers = start(api)
+        assert api.post("/api/chat", headers=headers, json={"text": " "}).status_code == 422
+        row = db.execute(
+            "SELECT conversation_id FROM store.sessions WHERE token = %s",
+            (headers["X-Session-Token"],),
+        ).fetchone()
+        assert row is not None
+        db2.execute("SELECT pg_advisory_lock(6, %s::int)", (row[0],))
+        try:
+            assert api.post("/api/chat", headers=headers, json={"text": "Hi"}).status_code == 409
+        finally:
+            db2.execute("SELECT pg_advisory_unlock(6, %s::int)", (row[0],))
+        assert _send(api, headers, model) == 200  # neither refusal used the one message
+        assert _send(api, headers, model) == 429
+
+
+@pytest.mark.db
+def test_messages_older_than_a_day_dont_count(db: psycopg.Connection, fresh_db: str) -> None:
+    key = f"cap-test-{uuid.uuid4().hex}"
+    old = create_conversation(db, 1, architecture="router", ip_hash=hash_ip("testclient", key))
+    for _ in range(3):
+        append_message(db, old, MessageRow(role="user", content="yesterday"))
+    db.execute(
+        "UPDATE log.messages SET created_at = now() - interval '25 hours'"
+        " WHERE conversation_id = %s",
+        (old,),
+    )
+    model = ScriptedChatModel(replies=[])
+    with _api(fresh_db, model, Caps(per_session=WIDE, per_ip=1, total=WIDE), key) as api:
+        headers = start(api)
+        assert _send(api, headers, model) == 200  # the three from yesterday are outside
+        assert _send(api, headers, model) == 429

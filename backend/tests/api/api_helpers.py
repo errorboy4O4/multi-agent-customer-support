@@ -12,12 +12,12 @@ IP_KEY = "test-ip-hash-key"
 ORIGIN = "http://localhost:5173"
 
 
-def settings_for(url: str, caps: Caps | None = None) -> ApiSettings:
+def settings_for(url: str, caps: Caps | None = None, ip_key: str = IP_KEY) -> ApiSettings:
     return ApiSettings(
         database_url=url,
         frontend_origin=ORIGIN,
         architecture="router",
-        ip_hash_key=IP_KEY,
+        ip_hash_key=ip_key,
         caps=caps or Caps(),
     )
 

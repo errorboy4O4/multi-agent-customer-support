@@ -1,10 +1,50 @@
-"""Hashing visitors' addresses (M6 plan, decision 8). Task 3 adds the caps (D13)."""
+"""The demo's quota caps and visitors' hashed addresses (M6 plan, decisions 7 and 8; D13).
+
+The caps count customer messages in a rolling 24 hours from log.messages, which survives a
+store reset and a cold start. A refused message is never saved, so it never counts.
+"""
 
 import hashlib
 import hmac
+from typing import Literal
+
+import psycopg
+
+from support.api.settings import Caps
+
+Cap = Literal["session", "ip", "total"]
+
+# Log rows use real time (the database's clock), not the store's STORE_NOW. The evals'
+# conversations (a run_id or a test_id) use their own quota and never count.
+_COUNTS = """
+SELECT count(*) FILTER (WHERE m.conversation_id = %(conversation)s),
+       count(*) FILTER (WHERE c.ip_hash = %(ip_hash)s),
+       count(*)
+FROM log.messages m JOIN log.conversations c ON c.id = m.conversation_id
+WHERE m.role = 'user'
+  AND m.created_at > now() - interval '24 hours'
+  AND c.run_id IS NULL AND c.test_id IS NULL
+"""
 
 
 def hash_ip(address: str, key: str) -> str:
     """HMAC-SHA256 of the address, as hex. Without the key it can't be reversed by trying
     every IPv4 address, as a plain hash could."""
     return hmac.new(key.encode(), address.encode(), hashlib.sha256).hexdigest()
+
+
+def check_caps(
+    conn: psycopg.Connection, *, conversation_id: int, ip_hash: str, caps: Caps
+) -> Cap | None:
+    """Which cap one more message would pass, or None. A session has one conversation, so
+    the session's count is its conversation's."""
+    row = conn.execute(_COUNTS, {"conversation": conversation_id, "ip_hash": ip_hash}).fetchone()
+    assert row is not None
+    session, ip, total = (int(n) for n in row)
+    if session >= caps.per_session:
+        return "session"
+    if ip >= caps.per_ip:
+        return "ip"
+    if total >= caps.total:
+        return "total"
+    return None
