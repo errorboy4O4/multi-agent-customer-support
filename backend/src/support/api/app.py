@@ -1,0 +1,40 @@
+"""The FastAPI app (M6 plan, Task 2): CORS, the routes and the error handlers."""
+
+import psycopg
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from support.api import customer
+from support.api.settings import ApiSettings
+from support.llm.client import ChatClient
+
+DATABASE_DOWN = "The database isn't answering yet. Try again in a minute."
+
+
+def create_app(settings: ApiSettings, client: ChatClient) -> FastAPI:
+    app = FastAPI(title="Bunvaro support API", version="1.0.0")
+    app.state.settings = settings
+    app.state.client = client
+    app.add_middleware(
+        CORSMiddleware,  # only the frontend may call the API from a browser (D13)
+        allow_origins=[settings.frontend_origin],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type", "X-Session-Token"],
+    )
+    app.include_router(customer.router, prefix="/api")
+
+    @app.exception_handler(RequestValidationError)
+    def _invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's default echoes the input: a lone surrogate in it can't be encoded (a
+        # 500), and the customer's text has no reason to come back.
+        errors = [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
+        return JSONResponse({"detail": errors}, status_code=422)
+
+    @app.exception_handler(psycopg.OperationalError)
+    def _database_down(request: Request, exc: psycopg.OperationalError) -> JSONResponse:
+        # A fixed message: psycopg's own names the host, and may carry more.
+        return JSONResponse({"detail": DATABASE_DOWN}, status_code=503)
+
+    return app

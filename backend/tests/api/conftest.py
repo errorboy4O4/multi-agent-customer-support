@@ -1,0 +1,27 @@
+"""The API on the test database, with a scripted model (M6 plan, Task 2).
+
+CI never calls an LLM (D12): every test scripts the model's replies.
+"""
+
+from collections.abc import Iterator
+
+import psycopg
+import pytest
+from api_helpers import chat_client, settings_for
+from fakes import ScriptedChatModel
+from fastapi.testclient import TestClient
+
+from support.api.app import create_app
+
+
+@pytest.fixture
+def model() -> ScriptedChatModel:
+    """Tests add replies with `model.replies.extend(...)` before each message."""
+    return ScriptedChatModel(replies=[])
+
+
+@pytest.fixture
+def api(db: psycopg.Connection, fresh_db: str, model: ScriptedChatModel) -> Iterator[TestClient]:
+    # `db` resets the store before and after, so every test starts from the seed.
+    with TestClient(create_app(settings_for(fresh_db), chat_client(model))) as client:
+        yield client

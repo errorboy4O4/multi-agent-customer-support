@@ -36,3 +36,18 @@ def test_line_endings_do_not_count_as_a_change(conn: psycopg.Connection, tmp_pat
     apply_migrations(conn, tmp_path)
     (tmp_path / "001_a.sql").write_bytes(b"CREATE TABLE mig_probe (x int);\r\n-- end\r\n")
     assert apply_migrations(conn, tmp_path) == []
+
+
+def test_migration_007_adds_the_demo_columns(conn: psycopg.Connection) -> None:
+    # The session's one conversation (M6 decision 5) and the hashed IP address (decision 7).
+    rows = conn.execute(
+        "SELECT table_schema, table_name, column_name, data_type, is_nullable"
+        " FROM information_schema.columns"
+        " WHERE (table_schema, table_name, column_name) IN"
+        " (('store', 'sessions', 'conversation_id'), ('log', 'conversations', 'ip_hash'))"
+        " ORDER BY table_schema"
+    ).fetchall()
+    assert rows == [
+        ("log", "conversations", "ip_hash", "text", "YES"),
+        ("store", "sessions", "conversation_id", "bigint", "YES"),
+    ]
