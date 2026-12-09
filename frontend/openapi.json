@@ -76,6 +76,42 @@
         "title": "Customer",
         "type": "object"
       },
+      "Decision": {
+        "properties": {
+          "outcome": {
+            "enum": [
+              "approved",
+              "rejected",
+              "already_approved",
+              "already_rejected"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "payout_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payout Id"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "outcome",
+          "request_id",
+          "payout_id"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -87,6 +123,64 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Handoff": {
+        "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "summary",
+          "customer_name",
+          "order_id",
+          "created_at",
+          "conversation_id"
+        ],
+        "title": "Handoff",
         "type": "object"
       },
       "Health": {
@@ -158,6 +252,113 @@
         "title": "HistoryMessage",
         "type": "object"
       },
+      "Refund": {
+        "properties": {
+          "amount_inr": {
+            "title": "Amount Inr",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RefundItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "paid": {
+            "title": "Paid",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "refund_method": {
+            "enum": [
+              "original_payment",
+              "store_credit"
+            ],
+            "title": "Refund Method",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "order_id",
+          "customer_name",
+          "items",
+          "amount_inr",
+          "refund_method",
+          "reason",
+          "status",
+          "paid",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "Refund",
+        "type": "object"
+      },
+      "RefundItem": {
+        "properties": {
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "product",
+          "size"
+        ],
+        "title": "RefundItem",
+        "type": "object"
+      },
       "SessionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -188,6 +389,27 @@
           "customer_name"
         ],
         "title": "SessionResponse",
+        "type": "object"
+      },
+      "Transcript": {
+        "properties": {
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryMessage"
+            },
+            "title": "Messages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "customer_name",
+          "messages"
+        ],
+        "title": "Transcript",
         "type": "object"
       },
       "ValidationError": {
@@ -240,7 +462,6 @@
   "paths": {
     "/api/chat": {
       "get": {
-        "description": "Each turn's customer message and its last reply, the rule the grader uses.",
         "operationId": "history_api_chat_get",
         "parameters": [
           {
@@ -432,6 +653,180 @@
           }
         },
         "summary": "New Session"
+      }
+    },
+    "/api/staff/conversations/{conversation_id}": {
+      "get": {
+        "description": "What the customer saw: the same rule as the chat's own history.",
+        "operationId": "transcript_api_staff_conversations__conversation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transcript"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such conversation."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transcript"
+      }
+    },
+    "/api/staff/handoffs": {
+      "get": {
+        "description": "Every handoff, newest first. Read-only in v1: no Close (decision 10).",
+        "operationId": "handoffs_api_staff_handoffs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Handoff"
+                  },
+                  "title": "Response Handoffs Api Staff Handoffs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Handoffs"
+      }
+    },
+    "/api/staff/refunds": {
+      "get": {
+        "description": "Every refund request, newest first.",
+        "operationId": "refunds_api_staff_refunds_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Refund"
+                  },
+                  "title": "Response Refunds Api Staff Refunds Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Refunds"
+      }
+    },
+    "/api/staff/refunds/{request_id}/approve": {
+      "post": {
+        "description": "Approve and pay out once. A second click, or Approve after Reject, writes nothing and\nsays what was already decided (M3).",
+        "operationId": "approve_api_staff_refunds__request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such refund request."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve"
+      }
+    },
+    "/api/staff/refunds/{request_id}/reject": {
+      "post": {
+        "operationId": "reject_api_staff_refunds__request_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such refund request."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject"
       }
     }
   }

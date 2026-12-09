@@ -78,8 +78,18 @@ def new_session(
 
 @router.get("/chat", responses={401: {"description": "Unknown session"}})
 def history(session: CurrentSession, conn: Conn) -> History:
-    """Each turn's customer message and its last reply, the rule the grader uses."""
     _, conversation_id = session
+    handoff = open_handoff(conn, conversation_id)
+    return History(
+        messages=visible_messages(conn, conversation_id),
+        handoff_id=handoff,
+        closed=handoff is not None,
+    )
+
+
+def visible_messages(conn: psycopg.Connection, conversation_id: int) -> list[HistoryMessage]:
+    """Each turn's customer message and its last reply with text, the rule the grader uses.
+    Tool rows, the router's label and a reply's earlier drafts are not shown."""
     messages: list[HistoryMessage] = []
     for row in load_messages(conn, conversation_id):
         if row.role == "user":
@@ -90,8 +100,7 @@ def history(session: CurrentSession, conn: Conn) -> History:
                 messages[-1] = reply
             else:
                 messages.append(reply)
-    handoff = open_handoff(conn, conversation_id)
-    return History(messages=messages, handoff_id=handoff, closed=handoff is not None)
+    return messages
 
 
 @router.post(

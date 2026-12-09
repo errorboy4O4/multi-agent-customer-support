@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from support.api import customer
+from support.api import customer, staff
 from support.api.settings import ApiSettings
 from support.llm.client import ChatClient
 
@@ -24,6 +24,7 @@ def create_app(settings: ApiSettings, client: ChatClient) -> FastAPI:
         allow_headers=["Content-Type", "X-Session-Token"],
     )
     app.include_router(customer.router, prefix="/api")
+    app.include_router(staff.router, prefix="/api")
 
     @app.exception_handler(RequestValidationError)
     def _invalid(request: Request, exc: RequestValidationError) -> JSONResponse:

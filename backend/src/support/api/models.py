@@ -1,6 +1,7 @@
 """The API's request and response bodies (M6 plan, Task 2). The frontend's types are
 generated from these (decision 11)."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -67,3 +68,47 @@ class History(BaseModel):
     messages: list[HistoryMessage]
     handoff_id: str | None
     closed: bool
+
+
+# The staff screens (M6 plan, Task 5; decision 10). /staff is unprotected in v1 (D11).
+
+
+class RefundItem(BaseModel):
+    item_id: str
+    product: str
+    size: str
+
+
+class Refund(BaseModel):
+    id: int
+    order_id: str
+    customer_name: str
+    items: list[RefundItem]
+    amount_inr: str  # exact, from paise: "1299.00"; never a float
+    refund_method: Literal["original_payment", "store_credit"]
+    reason: str
+    status: Literal["pending", "approved", "rejected"]
+    paid: bool  # false for an approved request with no payout (M3 decision 3 (i))
+    created_at: datetime
+    decided_at: datetime | None
+
+
+class Decision(BaseModel):
+    outcome: Literal["approved", "rejected", "already_approved", "already_rejected"]
+    request_id: int
+    payout_id: int | None
+
+
+class Handoff(BaseModel):
+    id: str  # "HO-<id>", as the customer was told
+    reason: str
+    summary: str
+    customer_name: str
+    order_id: str | None
+    created_at: datetime
+    conversation_id: int | None
+
+
+class Transcript(BaseModel):
+    customer_name: str
+    messages: list[HistoryMessage]
