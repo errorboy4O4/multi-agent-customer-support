@@ -351,11 +351,11 @@ Measured in M5: the router made 3.11 model requests per customer message on aver
 
 ### Task 8: The milestone's manual end-to-end check (the owner approves; it uses live model requests)
 
-- [ ] **Step 1: Start both servers.** API: `uv run uvicorn support.api.main:app --port 8000` from `backend/`. Frontend: `npm run dev` from `frontend/`. `FRONTEND_ORIGIN=http://localhost:5173`.
-- [ ] **Step 2: Run the refund flow.** In the browser, as customer 1: "I want to return the tee from ORD-1001", then "Yes". In `/staff`, approve the request. The list shows it paid, and a query counts one new `store.payouts` row.
-- [ ] **Step 3: Run the handoff flow.** In a new chat: an angry message about a late order. The inbox shows the handoff with its transcript.
-- [ ] **Step 4: Check the edge cases.** Reload the page (the history is kept). Restart the API after `reset_store` (the picker shows the reset message). Stop the API before loading the app (the wake screen).
-- [ ] **Step 5: Record the results.** Write what was checked and the number of model requests used (from `log.llm_calls`) in the plan's close notes. Expected: about 10 requests.
+- [x] **Step 1: Start both servers.** API: `uv run uvicorn support.api.main:app --port 8000` from `backend/`. Frontend: `npm run dev` from `frontend/`. `FRONTEND_ORIGIN=http://localhost:5173`.
+- [x] **Step 2: Run the refund flow.** In the browser, as customer 1: "I want to return the tee from ORD-1001", then "Yes". In `/staff`, approve the request. The list shows it paid, and a query counts one new `store.payouts` row.
+- [x] **Step 3: Run the handoff flow.** In a new chat: an angry message about a late order. The inbox shows the handoff with its transcript.
+- [x] **Step 4: Check the edge cases.** Reload the page (the history is kept). Restart the API after `reset_store` (the picker shows the reset message). Stop the API before loading the app (the wake screen).
+- [x] **Step 5: Record the results.** Write what was checked and the number of model requests used (from `log.llm_calls`) in the plan's close notes. Expected: about 10 requests.
 
 ### Task 9: The scored eval runs (from the `eval-v2` worktree; the owner approves each run)
 
@@ -388,3 +388,27 @@ Task 9 can start any time after Task 1b's tag is pushed, alongside Tasks 2–8 (
 - CI passes, backend and frontend jobs (Tasks 2–7).
 - The manual end-to-end check passes on the owner's machine: chat → refund request → approval → payout row, plus a handoff in the inbox (Task 8).
 - The scored eval runs have started (Task 9). Finishing all 6 belongs to M7.
+
+---
+
+## M6 close notes
+
+### Task 8: the manual end-to-end check (10 Dec 2026, live, on `support_dev`)
+
+Live app config: Gemini 3.5 Flash-Lite (free tier), Groq `openai/gpt-oss-120b` fallback in `always` mode. Migrations 006 and 007 applied to `support_dev` first (the owner's yes); `IP_HASH_KEY` added to `.env` by the owner.
+
+| Check | Result |
+|---|---|
+| Refund flow, customer 1 (Aarav Reddy) | "I want to return the tee from ORD-1001" → eligible, ₹499.00 to UPI, asks to confirm. "Yes" → "Your refund request has been submitted for approval." (no false confirmation) |
+| Approval in `/staff` | Request 19 (ORD-1001, Classic Crew Tee (M), ₹499.00) approved → "Approved, paid". `store.payouts` 15 → 16; the new row is payout 16 for request 19, 49,900 paise, equal to the request |
+| Handoff flow, customer 4 (Ananya Mishra) | An angry message about late ORD-1014 → handed off as HO-1, chat closed. Inbox: HO-1, "Customer upset", summary "Customer is furious about late delivery of order ORD-1014.", both messages in the transcript |
+| Reload | The closed chat reloads with both messages |
+| `reset_store`, then API restart | Store back to the seed (15 payouts, 18 requests, 0 handoffs); `log` kept. Reloading `/chat` → the picker with "The demo was reset. Pick a customer to start again.", token cleared |
+| API stopped, app loaded | "Starting the demo server…" in place of the customer list |
+
+Model requests (from `log.llm_calls`, ids 525–534): **10** (refund chat 7, handoff chat 3), all Gemini, 0 failed, fallback not used; 11,852 input and 1,583 output tokens. Both conversations have an `ip_hash` and no `run_id`/`test_id`, so they count toward the demo caps.
+
+Found, not fixed (the owner decides):
+- The handoff row's `order_id` is empty although the summary names ORD-1014: the model didn't pass the order to the handoff tool.
+- The reset notice is kept in the browser's history state, so it shows again after a page reload, including later visits in the same tab when nothing was reset. **Fixed (owner's yes):** the picker copies the notice into its own state once, then replaces the history entry with no state; checked against the scripted API (notice shown after the reset, gone after a reload).
+

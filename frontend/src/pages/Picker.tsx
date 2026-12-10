@@ -9,7 +9,13 @@ import { Wordmark } from '../components/Wordmark'
 
 export function Picker({ wake }: { wake: Wake }) {
   const navigate = useNavigate()
-  const notice = (useLocation().state as { notice?: string } | null)?.notice
+  const location = useLocation()
+  // The reset notice arrives once in the router state. Keep it for this visit, then drop it
+  // from the history entry: the browser keeps that state, so a reload would show it again.
+  const [notice] = useState((location.state as { notice?: string } | null)?.notice)
+  useEffect(() => {
+    if (location.state) navigate(location.pathname, { replace: true, state: null })
+  }, [location.state, location.pathname, navigate])
   const [customers, setCustomers] = useState<Customer[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [round, setRound] = useState(0)
