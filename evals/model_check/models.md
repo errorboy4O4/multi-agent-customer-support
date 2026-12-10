@@ -47,6 +47,13 @@ Before M5's measurement runs (M5 plan, Task 7 Step 1; D4 note, D9):
 - **Free-tier limits unchanged.** The owner checked the AI Studio Rate Limit page of the development project and reported the limits unchanged: 15 RPM, 250K TPM, 500 RPD. The [rate-limits page](https://aistudio.google.com/docs/rate-limits) still publishes no free-tier figures for this model and points to AI Studio.
 - Groq wasn't re-checked: eval mode runs one pinned model with no fallback (D3 tightening 4), and M5 measured Gemini only.
 
+## Task 9 re-check (10 Dec 2026)
+
+Before the six scored runs (M6 plan, Task 9 Step 1; D19):
+- **Gemini `gemini-3.5-flash-lite` is still current.** The [deprecations page](https://aistudio.google.com/docs/deprecations) still lists it, released 21 July 2026, with "No shutdown date announced". The [model page](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) still marks it Stable and available on the free tier. Claude read both pages.
+- **Free-tier limits unchanged.** The owner read the AI Studio Rate Limit page of the development project on 10 Dec 2026: 15 RPM, 250K TPM, 500 RPD, the same as on 26 Nov and 8 Dec.
+- Groq wasn't re-checked: the scored runs use Gemini only, with no fallback (D19).
+
 ## Not recorded (and why)
 
 - **A Gemini retirement date of "21 July 2027 or later"**: not found on either Google page in this check. 21 July 2026 is the release date.
