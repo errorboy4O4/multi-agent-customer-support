@@ -1,0 +1,12 @@
+.wordmark svg { display: block; overflow: visible; }
+.wordmark text { font-family: var(--display); font-weight: 600; font-variation-settings: "SOFT" 100; }
+.wordmark .neel { fill: var(--neel); }
+.wordmark .ink { fill: var(--ink); }
+.wordmark .stitch { fill: none; stroke: var(--ink); }
+.wordmark .under { fill: none; stroke: var(--neel); }
+.wordmark .thread { fill: none; stroke: var(--ink); stroke-linecap: round; } /* black thread: it sews the black letters */
+.wordmark .needle { fill: var(--steel); }
+.wordmark .eye { fill: var(--bg); }
+/* The finished SVG is 1.84 times the font size tall; reserving it stops a jump when the font loads. */
+.wordmark { display: block; min-height: calc(var(--mark-size) * 1.84); }
+@media (max-width: 600px) { .wordmark { min-height: calc(var(--mark-size) * 0.72 * 1.84); } }
