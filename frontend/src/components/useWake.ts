@@ -1,7 +1,7 @@
 // The free backend sleeps when idle, and its first request can take a while (D13). The app asks
 // GET /api/health every 5 s for up to 120 s before it shows anything that needs the API.
 import { useEffect, useState } from 'react'
-import { api } from '../api/client'
+import { checkHealth } from '../api/client'
 
 const POLL_MS = 5_000
 const LIMIT_MS = 120_000
@@ -25,7 +25,7 @@ export function useWake(): Wake {
       for (;;) {
         const tried = Date.now()
         try {
-          await api.get('/api/health', POLL_MS * 2)
+          await checkHealth(POLL_MS * 2)
           if (!stopped) setStatus('awake')
           return
         } catch {

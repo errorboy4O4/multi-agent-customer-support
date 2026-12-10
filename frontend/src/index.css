@@ -71,8 +71,56 @@ a { color: var(--indigo); }
 .closed { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); }
 .closed p { color: var(--muted); }
 
+/* ---------- Staff: a dense table, as in the approved minimal design ---------- */
+.staff { min-height: 100vh; font-size: 14px; }
+.bar { min-height: 52px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 28px; padding: 8px 24px; border-bottom: 1px solid var(--line); }
+.bar nav { display: flex; gap: 4px; }
+.bar nav a { padding: 6px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.bar nav a[aria-current='page'] { color: var(--ink); background: var(--agent); font-weight: 600; }
+.bar .n { margin-left: 6px; color: var(--indigo); font-weight: 600; }
+.bar-note { margin-left: auto; color: var(--muted); font-size: 13px; }
+.head { padding: 18px 24px 12px; }
+.head h1 { font-size: 18px; font-weight: 600; }
+.head p { color: var(--muted); }
+.decision { margin: 0 24px 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.decision.failed { border-color: #ecd3d3; background: #fdf6f6; color: var(--danger); }
+/* relative: the screen-reader-only header text is positioned inside the scroll box, not the page */
+.scroll { position: relative; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 500; font-size: 13px; color: var(--muted); padding: 7px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fafafb; white-space: nowrap; }
+td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th:first-child, td:first-child { padding-left: 24px; }
+th:last-child, td:last-child { padding-right: 24px; }
+.nowrap { white-space: nowrap; }
+.items { min-width: 190px; }
+.reason { min-width: 100px; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.label { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.label.waiting { background: #e8ebf6; color: var(--indigo); }
+.label.unpaid { background: #fdf0d8; color: #7a4a00; }
+.label.paid { background: #e4f1ea; color: #1e5a3d; }
+.label.rejected { background: var(--agent); color: var(--muted); }
+.actions { display: flex; gap: 6px; justify-content: flex-end; }
+.actions button { padding: 5px 12px; border-radius: 7px; font-size: 13px; font-weight: 600; border: 1px solid var(--indigo); background: var(--indigo); color: #fff; }
+.actions button.quiet { background: #fff; color: var(--ink); border-color: #cfd2d8; }
+.actions button:disabled { opacity: 0.45; }
+.inbox { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; }
+.inbox tr.selected td { background: #f4f5fa; }
+.link { padding: 0; border: 0; background: none; color: var(--indigo); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.detail { padding: 0 24px 32px; border-left: 1px solid var(--line); min-height: 60vh; }
+.detail h2 { font-size: 16px; font-weight: 600; padding-top: 4px; }
+.detail h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 18px 0 6px; }
+.summary { max-width: 65ch; white-space: pre-wrap; }
+.transcript { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.transcript .msg { font-size: 14px; max-width: 90%; }
+
 @media (max-width: 600px) {
   .people button { padding: 10px 12px; }
   .top-inner, .log-inner, .composer { width: calc(100% - 32px); }
   .who .as, .ghost .long { display: none; }
+  .bar-note { margin-left: 0; flex-basis: 100%; }
+  .inbox { grid-template-columns: 1fr; }
+  .detail { border-left: 0; border-top: 1px solid var(--line); padding-top: 16px; min-height: 0; }
+  th:first-child, td:first-child { padding-left: 16px; }
+  .head, .bar { padding-left: 16px; padding-right: 16px; }
 }

@@ -4,6 +4,9 @@ import type { components, paths } from './schema'
 
 export type Customer = components['schemas']['Customer']
 export type HistoryMessage = components['schemas']['HistoryMessage']
+export type Refund = components['schemas']['Refund']
+export type Handoff = components['schemas']['Handoff']
+export type Decision = components['schemas']['Decision']
 
 const BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 
@@ -49,9 +52,17 @@ export function whenSessionLost(handler: () => void) {
 type Json<R> = R extends { content: { 'application/json': infer T } } ? T : never
 type GetPath = { [P in keyof paths]: paths[P]['get'] extends never | undefined ? never : P }[keyof paths]
 type PostPath = { [P in keyof paths]: paths[P]['post'] extends never | undefined ? never : P }[keyof paths]
-type GetResult<P extends GetPath> = Json<NonNullable<paths[P]['get']>['responses'][200]>
-type PostResult<P extends PostPath> = Json<NonNullable<paths[P]['post']>['responses'][200]>
-type PostBody<P extends PostPath> = Json<NonNullable<NonNullable<paths[P]['post']>['requestBody']>>
+type GetOp<P extends GetPath> = NonNullable<paths[P]['get']>
+type PostOp<P extends PostPath> = NonNullable<paths[P]['post']>
+type Result<Op> = Op extends { responses: { 200: infer R } } ? Json<R> : never
+// A route with {request_id} in its path takes its values as an argument; other routes take none.
+type PathArgs<Op> = Op extends { parameters: { path: infer T } } ? [params: T] : []
+type BodyArgs<Op> = Op extends { requestBody: infer B } ? [body: Json<B>] : []
+
+// Fill in {name} parts of a path, so ids never reach the URL unescaped.
+function fill(path: string, params?: Record<string, string | number>): string {
+  return path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(String(params?.[name])))
+}
 
 async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = 60_000): Promise<T> {
   const headers: Record<string, string> = {}
@@ -97,6 +108,14 @@ async function asError(response: Response): Promise<ApiError> {
 }
 
 export const api = {
-  get: <P extends GetPath>(path: P, timeoutMs?: number) => request<GetResult<P>>('GET', path, undefined, timeoutMs),
-  post: <P extends PostPath>(path: P, body: PostBody<P>) => request<PostResult<P>>('POST', path, body),
+  get: <P extends GetPath>(path: P, ...args: PathArgs<GetOp<P>>) =>
+    request<Result<GetOp<P>>>('GET', fill(path, args[0] as Record<string, number> | undefined)),
+  post: <P extends PostPath>(path: P, ...args: [...PathArgs<PostOp<P>>, ...BodyArgs<PostOp<P>>]) => {
+    const hasParams = path.includes('{')
+    const params = (hasParams ? args[0] : undefined) as Record<string, number> | undefined
+    return request<Result<PostOp<P>>>('POST', fill(path, params), hasParams ? undefined : args[0])
+  },
 }
+
+// The wake screen's check has its own short timeout: a sleeping server can hold a request open.
+export const checkHealth = (timeoutMs: number) => request<Result<GetOp<'/api/health'>>>('GET', '/api/health', undefined, timeoutMs)

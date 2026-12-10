@@ -1,0 +1,303 @@
+// The staff screens (M6 plan, Task 7): refund approvals and the handoff inbox.
+// Unprotected in v1, a README limitation (D11). A decision records no staff identity.
+import { useCallback, useEffect, useState } from 'react'
+import { NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom'
+import { api, type Decision, type Handoff, type Refund } from '../api/client'
+import { Transcript } from '../components/Transcript'
+import type { Wake } from '../components/useWake'
+import { WakeScreen } from '../components/WakeScreen'
+import { Wordmark } from '../components/Wordmark'
+
+const REASONS: Record<string, string> = {
+  angry: 'Customer upset',
+  two_failed: 'Two failed attempts',
+  damaged: 'Damaged item',
+  technical: 'Technical problem',
+  complaint: 'Complaint',
+  cancellation: 'Cancellation',
+  human_requested: 'Asked for a person',
+}
+const METHODS: Record<string, string> = { original_payment: 'Original payment', store_credit: 'Store credit' }
+
+// "1299.00" -> "₹1,299.00", grouped the Indian way. The API sends an exact string, never a float.
+function rupees(amount: string): string {
+  const [whole, paise = '00'] = amount.split('.')
+  return `₹${Number(whole).toLocaleString('en-IN')}.${paise}`
+}
+
+const when = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'Asia/Kolkata',
+})
+
+function status(r: Refund): { label: string; tone: string } {
+  if (r.status === 'pending') return { label: 'Waiting for approval', tone: 'waiting' }
+  if (r.status === 'rejected') return { label: 'Rejected', tone: 'rejected' }
+  return r.paid ? { label: 'Approved, paid', tone: 'paid' } : { label: 'Approved, not paid', tone: 'unpaid' }
+}
+
+function outcome(d: Decision): string {
+  switch (d.outcome) {
+    case 'approved':
+      return `Request ${d.request_id} approved. The refund is paid (payout ${d.payout_id}).`
+    case 'rejected':
+      return `Request ${d.request_id} rejected. Nothing was paid.`
+    case 'already_approved':
+      return `Request ${d.request_id} was already approved, so nothing changed.`
+    case 'already_rejected':
+      return `Request ${d.request_id} was already rejected, so nothing changed.`
+  }
+}
+
+type Lists = { refunds: Refund[] | null; handoffs: Handoff[] | null; error: string | null; reload: () => void }
+
+function useLists(awake: boolean): Lists {
+  const [refunds, setRefunds] = useState<Refund[] | null>(null)
+  const [handoffs, setHandoffs] = useState<Handoff[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [round, setRound] = useState(0)
+  useEffect(() => {
+    if (!awake) return
+    let live = true
+    Promise.all([api.get('/api/staff/refunds'), api.get('/api/staff/handoffs')])
+      .then(([r, h]) => {
+        if (!live) return
+        setRefunds(r)
+        setHandoffs(h)
+        setError(null)
+      })
+      .catch((e: Error) => live && setError(e.message))
+    return () => {
+      live = false
+    }
+  }, [awake, round])
+  return { refunds, handoffs, error, reload: useCallback(() => setRound((n) => n + 1), []) }
+}
+
+export function Staff({ wake }: { wake: Wake }) {
+  const lists = useLists(wake.status === 'awake')
+  const waiting = lists.refunds?.filter((r) => r.status === 'pending').length ?? 0
+
+  return (
+    <div className="staff">
+      <header className="bar">
+        <Wordmark size={22} />
+        <nav aria-label="Staff">
+          <NavLink to="/staff" end>
+            Refund requests{waiting > 0 && <span className="n">{waiting}</span>}
+          </NavLink>
+          <NavLink to="/staff/handoffs">
+            Handoffs{lists.handoffs && lists.handoffs.length > 0 && <span className="n">{lists.handoffs.length}</span>}
+          </NavLink>
+        </nav>
+        <span className="bar-note">Staff view of the demo. No sign-in in this version.</span>
+      </header>
+      <main>
+        {wake.status !== 'awake' ? (
+          <div className="head">
+            <WakeScreen wake={wake} />
+          </div>
+        ) : lists.error ? (
+          <div className="head">
+            <div className="alert" role="alert">
+              <p>{lists.error}</p>
+              <button type="button" className="ghost" onClick={lists.reload}>
+                Try again
+              </button>
+            </div>
+          </div>
+        ) : (
+          <Routes>
+            <Route index element={<Approvals refunds={lists.refunds} reload={lists.reload} />} />
+            <Route path="handoffs/:id?" element={<Inbox handoffs={lists.handoffs} />} />
+          </Routes>
+        )}
+      </main>
+    </div>
+  )
+}
+
+function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () => void }) {
+  const [deciding, setDeciding] = useState<number | null>(null)
+  const [result, setResult] = useState<{ text: string; failed: boolean } | null>(null)
+
+  async function decide(id: number, action: 'approve' | 'reject') {
+    setDeciding(id)
+    setResult(null)
+    try {
+      const made =
+        action === 'approve'
+          ? await api.post('/api/staff/refunds/{request_id}/approve', { request_id: id })
+          : await api.post('/api/staff/refunds/{request_id}/reject', { request_id: id })
+      setResult({ text: outcome(made), failed: false })
+    } catch (e) {
+      setResult({ text: (e as Error).message, failed: true })
+    } finally {
+      setDeciding(null)
+      reload()
+    }
+  }
+
+  if (!refunds) return <p className="head muted">Loading refund requests…</p>
+  const waiting = refunds.filter((r) => r.status === 'pending').length
+  return (
+    <>
+      <div className="head">
+        <h1>Refund requests</h1>
+        <p>
+          {refunds.length === 0
+            ? 'No refund requests yet. When the agent raises one, it appears here.'
+            : `${refunds.length} ${refunds.length === 1 ? 'request' : 'requests'}, ${waiting} waiting. Approving pays the amount shown, once.`}
+        </p>
+      </div>
+      {result && (
+        <p className={`decision ${result.failed ? 'failed' : ''}`} role="status">
+          {result.text}
+        </p>
+      )}
+      {refunds.length > 0 && (
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Request</th>
+                <th>Order</th>
+                <th>Customer</th>
+                <th>Items</th>
+                <th>Reason</th>
+                <th>Refund to</th>
+                <th className="num">Amount</th>
+                <th>Requested</th>
+                <th>Status</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {refunds.map((r) => {
+                const s = status(r)
+                return (
+                  <tr key={r.id}>
+                    <td>{r.id}</td>
+                    <td className="nowrap">{r.order_id}</td>
+                    <td className="nowrap">{r.customer_name}</td>
+                    <td className="items">{r.items.map((i) => `${i.product} (${i.size})`).join(', ')}</td>
+                    <td className="reason">{r.reason}</td>
+                    <td className="nowrap">{METHODS[r.refund_method] ?? r.refund_method}</td>
+                    <td className="num">{rupees(r.amount_inr)}</td>
+                    <td className="nowrap muted">{when.format(new Date(r.created_at))}</td>
+                    <td>
+                      <span className={`label ${s.tone}`}>{s.label}</span>
+                    </td>
+                    <td>
+                      {r.status === 'pending' && (
+                        <div className="actions">
+                          <button type="button" disabled={deciding !== null} onClick={() => decide(r.id, 'approve')}>
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            className="quiet"
+                            disabled={deciding !== null}
+                            onClick={() => decide(r.id, 'reject')}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  )
+}
+
+function Inbox({ handoffs }: { handoffs: Handoff[] | null }) {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  if (!handoffs) return <p className="head muted">Loading handoffs…</p>
+  const open = handoffs.find((h) => h.id === id) ?? null
+
+  return (
+    <>
+      <div className="head">
+        <h1>Handoffs</h1>
+        <p>
+          {handoffs.length === 0
+            ? 'No handoffs yet. When the agent passes a chat to the team, it appears here.'
+            : `${handoffs.length} ${handoffs.length === 1 ? 'conversation' : 'conversations'} passed to the team. Pick one to read it.`}
+        </p>
+      </div>
+      {handoffs.length > 0 && (
+        <div className="inbox">
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Handoff</th>
+                  <th>Customer</th>
+                  <th>Reason</th>
+                  <th>Order</th>
+                  <th>Received</th>
+                </tr>
+              </thead>
+              <tbody>
+                {handoffs.map((h) => (
+                  <tr key={h.id} className={h.id === id ? 'selected' : undefined}>
+                    <td>
+                      <button
+                        type="button"
+                        className="link"
+                        aria-current={h.id === id ? 'true' : undefined}
+                        onClick={() => navigate(`/staff/handoffs/${h.id}`)}
+                      >
+                        {h.id}
+                      </button>
+                    </td>
+                    <td className="nowrap">{h.customer_name}</td>
+                    <td className="nowrap">{REASONS[h.reason] ?? h.reason}</td>
+                    <td className="nowrap">{h.order_id ?? <span className="muted">None</span>}</td>
+                    <td className="nowrap muted">{when.format(new Date(h.created_at))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <section className="detail" aria-label="Selected handoff">
+            {open ? (
+              <>
+                <h2>
+                  {open.id}, {open.customer_name}
+                </h2>
+                <p className="muted">
+                  {REASONS[open.reason] ?? open.reason}
+                  {open.order_id ? `, about ${open.order_id}` : ''}. Received {when.format(new Date(open.created_at))}.
+                </p>
+                <h3>Summary</h3>
+                <p className="summary">{open.summary}</p>
+                <h3>Conversation</h3>
+                {open.conversation_id === null ? (
+                  <p className="muted">This handoff has no conversation attached.</p>
+                ) : (
+                  <Transcript key={open.conversation_id} conversationId={open.conversation_id} />
+                )}
+              </>
+            ) : (
+              <p className="muted">{id ? `There's no handoff ${id}.` : 'Pick a handoff to see its summary and conversation.'}</p>
+            )}
+          </section>
+        </div>
+      )}
+    </>
+  )
+}
