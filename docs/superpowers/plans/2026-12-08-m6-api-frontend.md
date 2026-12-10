@@ -361,8 +361,8 @@ Measured in M5: the router made 3.11 model requests per customer message on aver
 
 Task 9 can start any time after Task 1b's tag is pushed, alongside Tasks 2–8 (milestones M6 item 4). It shares no files with them.
 
-- [ ] **Step 1: Re-check the model and its free-tier limits on the day** (D19). The result goes in `models.md`, committed on `main`.
-- [ ] **Step 2: Set up the worktree.**
+- [x] **Step 1: Re-check the model and its free-tier limits on the day** (D19). The result goes in `models.md`, committed on `main`.
+- [x] **Step 2: Set up the worktree.**
   - `git worktree add ../support-eval eval-v2`, then `uv sync --locked` in its `backend/`.
   - Check that the first run's pins show prompts orders/refunds/single v3 and router v2, and the suite hash recorded in Task 1b's ledger line.
   - The owner creates the worktree's `.env`, with `DATABASE_URL` pointing at `support_eval` and the eval key.
