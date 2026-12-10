@@ -222,6 +222,8 @@ function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () =
   )
 }
 
+// No Order column: create_handoff takes only a reason and a summary (D7), so v1 never sets a
+// handoff's order; the summary names it. The detail line still shows one if it's ever set.
 function Inbox({ handoffs }: { handoffs: Handoff[] | null }) {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -247,7 +249,6 @@ function Inbox({ handoffs }: { handoffs: Handoff[] | null }) {
                   <th>Handoff</th>
                   <th>Customer</th>
                   <th>Reason</th>
-                  <th>Order</th>
                   <th>Received</th>
                 </tr>
               </thead>
@@ -266,7 +267,6 @@ function Inbox({ handoffs }: { handoffs: Handoff[] | null }) {
                     </td>
                     <td className="nowrap">{h.customer_name}</td>
                     <td className="nowrap">{REASONS[h.reason] ?? h.reason}</td>
-                    <td className="nowrap">{h.order_id ?? <span className="muted">None</span>}</td>
                     <td className="nowrap muted">{when.format(new Date(h.created_at))}</td>
                   </tr>
                 ))}
