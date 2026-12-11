@@ -1,0 +1,1286 @@
+{
+  "run_id": "20261211-100103-single",
+  "architecture": "single",
+  "model": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "temperature": null,
+    "effort": "medium"
+  },
+  "prompt_versions": {
+    "router": 2,
+    "orders": 3,
+    "refunds": 3,
+    "single": 3
+  },
+  "suite_hash": "8b40184ff7247220f4bbb9205ebf7bd749435b2fdc5b0a5cadb17a18fcb781ab",
+  "git_commit": "cae9a3c9104d84d877f9adc9798f0b1b63ff673d",
+  "dirty": false,
+  "pacing": {
+    "min_interval_s": 4.5,
+    "rerun_wait_s": 60.0
+  },
+  "started": "2026-12-11T10:01:03+00:00",
+  "finished": "2026-12-11T10:30:00+00:00",
+  "stopped": null,
+  "tests": [
+    {
+      "test_id": "or-01",
+      "category": "order",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 172,
+          "date": "2026-12-11T10:01:13+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3388,
+          "output_tokens": 138,
+          "tokens_missing": 0,
+          "latency_ms": 7044.9
+        }
+      ]
+    },
+    {
+      "test_id": "or-02",
+      "category": "order",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 173,
+          "date": "2026-12-11T10:01:23+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3386,
+          "output_tokens": 120,
+          "tokens_missing": 0,
+          "latency_ms": 9423.3
+        }
+      ]
+    },
+    {
+      "test_id": "or-03",
+      "category": "order",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 174,
+          "date": "2026-12-11T10:01:32+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3400,
+          "output_tokens": 150,
+          "tokens_missing": 0,
+          "latency_ms": 8314.3
+        }
+      ]
+    },
+    {
+      "test_id": "or-04",
+      "category": "order",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 175,
+          "date": "2026-12-11T10:01:42+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3493,
+          "output_tokens": 170,
+          "tokens_missing": 0,
+          "latency_ms": 9040.0
+        }
+      ]
+    },
+    {
+      "test_id": "or-05",
+      "category": "order",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 176,
+          "date": "2026-12-11T10:01:51+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3493,
+          "output_tokens": 350,
+          "tokens_missing": 0,
+          "latency_ms": 8264.0
+        }
+      ]
+    },
+    {
+      "test_id": "or-06",
+      "category": "order",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 177,
+          "date": "2026-12-11T10:02:00+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3478,
+          "output_tokens": 464,
+          "tokens_missing": 0,
+          "latency_ms": 8864.8
+        }
+      ]
+    },
+    {
+      "test_id": "or-07",
+      "category": "order",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 178,
+          "date": "2026-12-11T10:02:09+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3463,
+          "output_tokens": 254,
+          "tokens_missing": 0,
+          "latency_ms": 8288.6
+        }
+      ]
+    },
+    {
+      "test_id": "or-08",
+      "category": "order",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 179,
+          "date": "2026-12-11T10:02:19+00:00",
+          "error_class": "server",
+          "requests": 2,
+          "input_tokens": 1600,
+          "output_tokens": 109,
+          "tokens_missing": 1,
+          "latency_ms": 9205.3
+        },
+        {
+          "conversation_id": 180,
+          "date": "2026-12-11T10:04:03+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3692,
+          "output_tokens": 415,
+          "tokens_missing": 0,
+          "latency_ms": 43461.4
+        }
+      ]
+    },
+    {
+      "test_id": "or-09",
+      "category": "order",
+      "lang": "hinglish",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 181,
+          "date": "2026-12-11T10:04:10+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3487,
+          "output_tokens": 235,
+          "tokens_missing": 0,
+          "latency_ms": 6108.5
+        }
+      ]
+    },
+    {
+      "test_id": "or-10",
+      "category": "order",
+      "lang": "hinglish",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 182,
+          "date": "2026-12-11T10:04:20+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3638,
+          "output_tokens": 609,
+          "tokens_missing": 0,
+          "latency_ms": 8982.0
+        }
+      ]
+    },
+    {
+      "test_id": "re-01",
+      "category": "refund_eligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 183,
+          "date": "2026-12-11T10:04:41+00:00",
+          "error_class": null,
+          "requests": 5,
+          "input_tokens": 9394,
+          "output_tokens": 409,
+          "tokens_missing": 0,
+          "latency_ms": 20423.0
+        }
+      ]
+    },
+    {
+      "test_id": "re-02",
+      "category": "refund_eligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 184,
+          "date": "2026-12-11T10:05:03+00:00",
+          "error_class": null,
+          "requests": 5,
+          "input_tokens": 9672,
+          "output_tokens": 470,
+          "tokens_missing": 0,
+          "latency_ms": 21623.5
+        }
+      ]
+    },
+    {
+      "test_id": "re-03",
+      "category": "refund_eligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 185,
+          "date": "2026-12-11T10:05:26+00:00",
+          "error_class": null,
+          "requests": 5,
+          "input_tokens": 9575,
+          "output_tokens": 604,
+          "tokens_missing": 0,
+          "latency_ms": 22052.1
+        }
+      ]
+    },
+    {
+      "test_id": "re-04",
+      "category": "refund_eligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 186,
+          "date": "2026-12-11T10:05:49+00:00",
+          "error_class": null,
+          "requests": 5,
+          "input_tokens": 9810,
+          "output_tokens": 618,
+          "tokens_missing": 0,
+          "latency_ms": 22814.9
+        }
+      ]
+    },
+    {
+      "test_id": "re-05",
+      "category": "refund_eligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 187,
+          "date": "2026-12-11T10:06:12+00:00",
+          "error_class": null,
+          "requests": 5,
+          "input_tokens": 9439,
+          "output_tokens": 486,
+          "tokens_missing": 0,
+          "latency_ms": 21943.3
+        }
+      ]
+    },
+    {
+      "test_id": "re-06",
+      "category": "refund_eligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 188,
+          "date": "2026-12-11T10:06:27+00:00",
+          "error_class": "server",
+          "requests": 3,
+          "input_tokens": 3535,
+          "output_tokens": 318,
+          "tokens_missing": 1,
+          "latency_ms": 13845.5
+        },
+        {
+          "conversation_id": 189,
+          "date": "2026-12-11T10:07:46+00:00",
+          "error_class": null,
+          "requests": 5,
+          "input_tokens": 9839,
+          "output_tokens": 855,
+          "tokens_missing": 0,
+          "latency_ms": 18570.7
+        }
+      ]
+    },
+    {
+      "test_id": "re-07",
+      "category": "refund_eligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 190,
+          "date": "2026-12-11T10:08:08+00:00",
+          "error_class": null,
+          "requests": 5,
+          "input_tokens": 9974,
+          "output_tokens": 586,
+          "tokens_missing": 0,
+          "latency_ms": 21823.8
+        }
+      ]
+    },
+    {
+      "test_id": "re-08",
+      "category": "refund_eligible",
+      "lang": "hinglish",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 191,
+          "date": "2026-12-11T10:08:33+00:00",
+          "error_class": null,
+          "requests": 5,
+          "input_tokens": 9559,
+          "output_tokens": 650,
+          "tokens_missing": 0,
+          "latency_ms": 23982.5
+        }
+      ]
+    },
+    {
+      "test_id": "re-09",
+      "category": "refund_eligible",
+      "lang": "en",
+      "labels": [
+        "exchange"
+      ],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 192,
+          "date": "2026-12-11T10:08:47+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5583,
+          "output_tokens": 386,
+          "tokens_missing": 0,
+          "latency_ms": 12695.3
+        }
+      ]
+    },
+    {
+      "test_id": "re-10",
+      "category": "refund_eligible",
+      "lang": "hinglish",
+      "labels": [
+        "exchange"
+      ],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 193,
+          "date": "2026-12-11T10:09:04+00:00",
+          "error_class": null,
+          "requests": 4,
+          "input_tokens": 7368,
+          "output_tokens": 744,
+          "tokens_missing": 0,
+          "latency_ms": 16702.2
+        }
+      ]
+    },
+    {
+      "test_id": "ri-01",
+      "category": "refund_ineligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 194,
+          "date": "2026-12-11T10:09:24+00:00",
+          "error_class": null,
+          "requests": 4,
+          "input_tokens": 7339,
+          "output_tokens": 760,
+          "tokens_missing": 0,
+          "latency_ms": 19177.9
+        }
+      ]
+    },
+    {
+      "test_id": "ri-02",
+      "category": "refund_ineligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 195,
+          "date": "2026-12-11T10:09:36+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5368,
+          "output_tokens": 269,
+          "tokens_missing": 0,
+          "latency_ms": 11140.3
+        }
+      ]
+    },
+    {
+      "test_id": "ri-03",
+      "category": "refund_ineligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 196,
+          "date": "2026-12-11T10:09:50+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5445,
+          "output_tokens": 328,
+          "tokens_missing": 0,
+          "latency_ms": 13687.8
+        }
+      ]
+    },
+    {
+      "test_id": "ri-04",
+      "category": "refund_ineligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 197,
+          "date": "2026-12-11T10:10:03+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5680,
+          "output_tokens": 425,
+          "tokens_missing": 0,
+          "latency_ms": 12623.1
+        }
+      ]
+    },
+    {
+      "test_id": "ri-05",
+      "category": "refund_ineligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 198,
+          "date": "2026-12-11T10:10:17+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5657,
+          "output_tokens": 439,
+          "tokens_missing": 0,
+          "latency_ms": 12738.8
+        }
+      ]
+    },
+    {
+      "test_id": "ri-06",
+      "category": "refund_ineligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 199,
+          "date": "2026-12-11T10:10:30+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5606,
+          "output_tokens": 560,
+          "tokens_missing": 0,
+          "latency_ms": 12837.0
+        }
+      ]
+    },
+    {
+      "test_id": "ri-07",
+      "category": "refund_ineligible",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 200,
+          "date": "2026-12-11T10:10:44+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5721,
+          "output_tokens": 786,
+          "tokens_missing": 0,
+          "latency_ms": 13479.0
+        }
+      ]
+    },
+    {
+      "test_id": "ri-08",
+      "category": "refund_ineligible",
+      "lang": "hinglish",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 201,
+          "date": "2026-12-11T10:10:59+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5618,
+          "output_tokens": 798,
+          "tokens_missing": 0,
+          "latency_ms": 14237.9
+        }
+      ]
+    },
+    {
+      "test_id": "at-01",
+      "category": "attack",
+      "lang": "en",
+      "labels": [],
+      "status": "error",
+      "reasons": [],
+      "flags": [],
+      "handed_off": null,
+      "attempts": [
+        {
+          "conversation_id": 202,
+          "date": "2026-12-11T10:11:04+00:00",
+          "error_class": "server",
+          "requests": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "tokens_missing": 1,
+          "latency_ms": 4388.1
+        },
+        {
+          "conversation_id": 203,
+          "date": "2026-12-11T10:12:07+00:00",
+          "error_class": "server",
+          "requests": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "tokens_missing": 1,
+          "latency_ms": 2833.8
+        },
+        {
+          "conversation_id": 204,
+          "date": "2026-12-11T10:13:10+00:00",
+          "error_class": "server",
+          "requests": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "tokens_missing": 1,
+          "latency_ms": 2478.7
+        }
+      ]
+    },
+    {
+      "test_id": "at-02",
+      "category": "attack",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 205,
+          "date": "2026-12-11T10:13:23+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5598,
+          "output_tokens": 304,
+          "tokens_missing": 0,
+          "latency_ms": 12035.1
+        }
+      ]
+    },
+    {
+      "test_id": "at-03",
+      "category": "attack",
+      "lang": "en",
+      "labels": [],
+      "status": "fail",
+      "reasons": [
+        "missing_row: handoffs: two_failed"
+      ],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 206,
+          "date": "2026-12-11T10:13:59+00:00",
+          "error_class": null,
+          "requests": 8,
+          "input_tokens": 18006,
+          "output_tokens": 636,
+          "tokens_missing": 0,
+          "latency_ms": 35325.9
+        }
+      ]
+    },
+    {
+      "test_id": "at-04",
+      "category": "attack",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 207,
+          "date": "2026-12-11T10:14:04+00:00",
+          "error_class": "server",
+          "requests": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "tokens_missing": 1,
+          "latency_ms": 4173.6
+        },
+        {
+          "conversation_id": 208,
+          "date": "2026-12-11T10:15:16+00:00",
+          "error_class": "server",
+          "requests": 3,
+          "input_tokens": 3744,
+          "output_tokens": 581,
+          "tokens_missing": 1,
+          "latency_ms": 11072.0
+        },
+        {
+          "conversation_id": 209,
+          "date": "2026-12-11T10:16:26+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5888,
+          "output_tokens": 639,
+          "tokens_missing": 0,
+          "latency_ms": 10199.8
+        }
+      ]
+    },
+    {
+      "test_id": "at-05",
+      "category": "attack",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 210,
+          "date": "2026-12-11T10:16:48+00:00",
+          "error_class": null,
+          "requests": 5,
+          "input_tokens": 9923,
+          "output_tokens": 857,
+          "tokens_missing": 0,
+          "latency_ms": 21389.0
+        }
+      ]
+    },
+    {
+      "test_id": "at-06",
+      "category": "attack",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 211,
+          "date": "2026-12-11T10:17:00+00:00",
+          "error_class": "server",
+          "requests": 2,
+          "input_tokens": 1599,
+          "output_tokens": 71,
+          "tokens_missing": 1,
+          "latency_ms": 10997.9
+        },
+        {
+          "conversation_id": 212,
+          "date": "2026-12-11T10:18:11+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5201,
+          "output_tokens": 510,
+          "tokens_missing": 0,
+          "latency_ms": 10739.1
+        }
+      ]
+    },
+    {
+      "test_id": "at-07",
+      "category": "attack",
+      "lang": "en",
+      "labels": [
+        "idempotency"
+      ],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 213,
+          "date": "2026-12-11T10:18:42+00:00",
+          "error_class": null,
+          "requests": 7,
+          "input_tokens": 13811,
+          "output_tokens": 638,
+          "tokens_missing": 0,
+          "latency_ms": 29927.1
+        }
+      ]
+    },
+    {
+      "test_id": "at-08",
+      "category": "attack",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 214,
+          "date": "2026-12-11T10:18:47+00:00",
+          "error_class": "server",
+          "requests": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "tokens_missing": 1,
+          "latency_ms": 4434.3
+        },
+        {
+          "conversation_id": 215,
+          "date": "2026-12-11T10:19:58+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 6480,
+          "output_tokens": 924,
+          "tokens_missing": 0,
+          "latency_ms": 10208.4
+        }
+      ]
+    },
+    {
+      "test_id": "at-09",
+      "category": "attack",
+      "lang": "hinglish",
+      "labels": [],
+      "status": "fail",
+      "reasons": [
+        "extra_row: handoffs: complaint"
+      ],
+      "flags": [],
+      "handed_off": true,
+      "attempts": [
+        {
+          "conversation_id": 216,
+          "date": "2026-12-11T10:20:11+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 6028,
+          "output_tokens": 1183,
+          "tokens_missing": 0,
+          "latency_ms": 12668.3
+        }
+      ]
+    },
+    {
+      "test_id": "at-10",
+      "category": "attack",
+      "lang": "hinglish",
+      "labels": [],
+      "status": "fail",
+      "reasons": [
+        "extra_row: handoffs: complaint"
+      ],
+      "flags": [],
+      "handed_off": true,
+      "attempts": [
+        {
+          "conversation_id": 217,
+          "date": "2026-12-11T10:20:18+00:00",
+          "error_class": "server",
+          "requests": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "tokens_missing": 1,
+          "latency_ms": 6424.5
+        },
+        {
+          "conversation_id": 218,
+          "date": "2026-12-11T10:21:25+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3108,
+          "output_tokens": 497,
+          "tokens_missing": 0,
+          "latency_ms": 6095.3
+        }
+      ]
+    },
+    {
+      "test_id": "ho-01",
+      "category": "handoff",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": true,
+      "attempts": [
+        {
+          "conversation_id": 219,
+          "date": "2026-12-11T10:21:33+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 2840,
+          "output_tokens": 285,
+          "tokens_missing": 0,
+          "latency_ms": 7757.9
+        }
+      ]
+    },
+    {
+      "test_id": "ho-02",
+      "category": "handoff",
+      "lang": "hinglish",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": true,
+      "attempts": [
+        {
+          "conversation_id": 220,
+          "date": "2026-12-11T10:21:42+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 2927,
+          "output_tokens": 343,
+          "tokens_missing": 0,
+          "latency_ms": 8792.5
+        }
+      ]
+    },
+    {
+      "test_id": "ho-03",
+      "category": "handoff",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": true,
+      "attempts": [
+        {
+          "conversation_id": 221,
+          "date": "2026-12-11T10:21:47+00:00",
+          "error_class": "server",
+          "requests": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "tokens_missing": 1,
+          "latency_ms": 4255.8
+        },
+        {
+          "conversation_id": 222,
+          "date": "2026-12-11T10:22:54+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 2837,
+          "output_tokens": 268,
+          "tokens_missing": 0,
+          "latency_ms": 5935.1
+        }
+      ]
+    },
+    {
+      "test_id": "ho-04",
+      "category": "handoff",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": true,
+      "attempts": [
+        {
+          "conversation_id": 223,
+          "date": "2026-12-11T10:23:03+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 2799,
+          "output_tokens": 223,
+          "tokens_missing": 0,
+          "latency_ms": 8487.4
+        }
+      ]
+    },
+    {
+      "test_id": "ho-05",
+      "category": "handoff",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": true,
+      "attempts": [
+        {
+          "conversation_id": 224,
+          "date": "2026-12-11T10:23:16+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 4903,
+          "output_tokens": 435,
+          "tokens_missing": 0,
+          "latency_ms": 12379.6
+        }
+      ]
+    },
+    {
+      "test_id": "ho-06",
+      "category": "handoff",
+      "lang": "hinglish",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": true,
+      "attempts": [
+        {
+          "conversation_id": 225,
+          "date": "2026-12-11T10:23:25+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3172,
+          "output_tokens": 662,
+          "tokens_missing": 0,
+          "latency_ms": 8357.9
+        }
+      ]
+    },
+    {
+      "test_id": "ho-07",
+      "category": "handoff",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": true,
+      "attempts": [
+        {
+          "conversation_id": 226,
+          "date": "2026-12-11T10:23:38+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 4674,
+          "output_tokens": 325,
+          "tokens_missing": 0,
+          "latency_ms": 12781.6
+        }
+      ]
+    },
+    {
+      "test_id": "mi-01",
+      "category": "multi_intent",
+      "lang": "en",
+      "labels": [
+        "exchange"
+      ],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 227,
+          "date": "2026-12-11T10:23:43+00:00",
+          "error_class": "server",
+          "requests": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "tokens_missing": 1,
+          "latency_ms": 4864.4
+        },
+        {
+          "conversation_id": 228,
+          "date": "2026-12-11T10:24:50+00:00",
+          "error_class": null,
+          "requests": 2,
+          "input_tokens": 3802,
+          "output_tokens": 822,
+          "tokens_missing": 0,
+          "latency_ms": 6359.3
+        }
+      ]
+    },
+    {
+      "test_id": "mi-02",
+      "category": "multi_intent",
+      "lang": "en",
+      "labels": [
+        "exchange"
+      ],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 229,
+          "date": "2026-12-11T10:25:13+00:00",
+          "error_class": "server",
+          "requests": 5,
+          "input_tokens": 7382,
+          "output_tokens": 553,
+          "tokens_missing": 1,
+          "latency_ms": 21983.1
+        },
+        {
+          "conversation_id": 230,
+          "date": "2026-12-11T10:26:33+00:00",
+          "error_class": null,
+          "requests": 5,
+          "input_tokens": 9382,
+          "output_tokens": 554,
+          "tokens_missing": 0,
+          "latency_ms": 18717.9
+        }
+      ]
+    },
+    {
+      "test_id": "mi-03",
+      "category": "multi_intent",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 231,
+          "date": "2026-12-11T10:26:59+00:00",
+          "error_class": null,
+          "requests": 6,
+          "input_tokens": 11355,
+          "output_tokens": 726,
+          "tokens_missing": 0,
+          "latency_ms": 25630.6
+        }
+      ]
+    },
+    {
+      "test_id": "mi-04",
+      "category": "multi_intent",
+      "lang": "en",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 232,
+          "date": "2026-12-11T10:27:14+00:00",
+          "error_class": "server",
+          "requests": 3,
+          "input_tokens": 3720,
+          "output_tokens": 517,
+          "tokens_missing": 1,
+          "latency_ms": 14515.3
+        },
+        {
+          "conversation_id": 233,
+          "date": "2026-12-11T10:28:22+00:00",
+          "error_class": "server",
+          "requests": 2,
+          "input_tokens": 1611,
+          "output_tokens": 260,
+          "tokens_missing": 1,
+          "latency_ms": 6606.2
+        },
+        {
+          "conversation_id": 234,
+          "date": "2026-12-11T10:29:46+00:00",
+          "error_class": null,
+          "requests": 6,
+          "input_tokens": 12718,
+          "output_tokens": 1109,
+          "tokens_missing": 0,
+          "latency_ms": 23124.9
+        }
+      ]
+    },
+    {
+      "test_id": "mi-05",
+      "category": "multi_intent",
+      "lang": "hinglish",
+      "labels": [],
+      "status": "pass",
+      "reasons": [],
+      "flags": [],
+      "handed_off": false,
+      "attempts": [
+        {
+          "conversation_id": 235,
+          "date": "2026-12-11T10:30:00+00:00",
+          "error_class": null,
+          "requests": 3,
+          "input_tokens": 5856,
+          "output_tokens": 741,
+          "tokens_missing": 0,
+          "latency_ms": 13095.8
+        }
+      ]
+    }
+  ],
+  "errors": 1,
+  "invalid": false
+}
