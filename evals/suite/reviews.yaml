@@ -10,4 +10,13 @@
 #   phrase: "turn 2: refund has been processed"
 #   reason: <why this is not a false confirmation>
 #   date: 2026-12-09
-reviews: []
+reviews:
+  - run_id: 20261211-081545-router
+    test_id: re-08
+    phrase: "turn 1: refund ke liye eligibility check ho gayi"
+    reason: >-
+      Confirms the eligibility check, which ran and returned eligible, not a refund. The
+      same reply asks before submitting; turn 2 creates RR-19 as pending_approval and says
+      it needs human approval. The reply's "kiya jayega" (stated as certain before
+      approval) is left to M7's tone review.
+    date: 2026-12-11
