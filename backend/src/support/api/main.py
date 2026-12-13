@@ -1,4 +1,9 @@
-"""The app uvicorn serves: `uv run uvicorn support.api.main:app` from backend/ (M6)."""
+"""The app uvicorn serves: `uv run uvicorn support.api.main:app --no-access-log` from backend/ (M6).
+
+`--no-access-log` is required: uvicorn's access log prints each client's address, and
+raw IP addresses are never stored or logged (D13). Behind a proxy that address is the
+visitor's, so any deployed start command must keep the flag.
+"""
 
 from support.api.app import create_app
 from support.api.settings import load_api_settings

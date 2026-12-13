@@ -8,6 +8,11 @@ import { Wordmark } from '../components/Wordmark'
 
 const MAX_LENGTH = 1000 // the API's limit (MAX_MESSAGE_LENGTH)
 
+// With no answer at all (status 0: a timeout, or a connection that dropped), the server may still
+// have run the turn, so the page can't say the message wasn't saved.
+const UNCONFIRMED =
+  "We couldn't confirm your message reached us. The conversation above shows what was saved; send it again only if it's missing."
+
 // What to tell the customer when a message is refused. A refused message isn't saved (409, 422,
 // 429), so it goes back into the box to send again.
 function refusal(e: unknown): string {
@@ -34,6 +39,8 @@ export function Chat() {
   const [error, setError] = useState<string | null>(null)
   const end = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
+  // `busy` only changes on the next render, so two quick Enters could both pass it; a ref can't.
+  const sending = useRef(false)
 
   useEffect(() => {
     let live = true
@@ -65,24 +72,49 @@ export function Chat() {
     navigate('/')
   }
 
+  // After a send with no answer, show what the server saved. The text goes back into the box only
+  // if the saved conversation doesn't end with it, so the page never invites a second turn.
+  async function reconcile(mine: HistoryMessage) {
+    try {
+      const history = await api.get('/api/chat')
+      setMessages(history.messages)
+      setClosed(history.closed)
+      const lastCustomer = history.messages.findLast((m) => m.role === 'customer')
+      if (lastCustomer?.text !== mine.text) setText((current) => current || mine.text)
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return
+      // Still can't tell: don't show it as sent; keep the words, and the warning says why.
+      setMessages((m) => m.filter((x) => x !== mine))
+      setText((current) => current || mine.text)
+    }
+  }
+
   async function send(event?: SubmitEvent<HTMLFormElement>) {
     event?.preventDefault()
     const sent = text
-    if (busy || !sent.trim()) return
+    if (sending.current || !sent.trim()) return
+    sending.current = true
     setBusy(true)
     setError(null)
     setText('')
-    setMessages((m) => [...m, { role: 'customer', text: sent }])
+    const mine: HistoryMessage = { role: 'customer', text: sent }
+    setMessages((m) => [...m, mine])
     try {
       const answer = await api.post('/api/chat', { text: sent })
       setMessages((m) => [...m, { role: 'agent', text: answer.reply }])
       setClosed(answer.closed)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return // App has gone back to the picker
-      setMessages((m) => m.slice(0, -1))
-      setText((current) => current || sent)
-      setError(refusal(e))
+      if (e instanceof ApiError && e.status === 0) {
+        setError(UNCONFIRMED)
+        await reconcile(mine)
+      } else {
+        setMessages((m) => m.filter((x) => x !== mine)) // only this bubble, never a reply
+        setText((current) => current || sent)
+        setError(refusal(e))
+      }
     } finally {
+      sending.current = false
       setBusy(false)
     }
   }
