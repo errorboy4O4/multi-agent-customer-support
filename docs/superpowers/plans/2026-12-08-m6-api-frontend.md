@@ -372,13 +372,13 @@ Task 9 can start any time after Task 1b's tag is pushed, alongside Tasks 2–8 (
   - Summarise it.
   - The owner reviews any false-confirmation flags (M5 decision 5; `reviews.yaml`).
   - Copy the `.json` and `.md` into `main`'s `evals/results/suite/`, and commit them with the owner's yes.
-- [ ] **Step 5: When all 6 are in, carry them forward.** The mean and range table, the per-category breakdown and the tone review are M7 (milestones M7.1).
+- [x] **Step 5: When all 6 are in, carry them forward.** The mean and range table, the per-category breakdown and the tone review are M7 (milestones M7.1).
 
 ### Task 10: Close M6
 
-- [ ] **Step 1:** A fresh whole-branch review on the most capable model, with this plan's Review Focus. Report its findings before fixing anything.
-- [ ] **Step 2:** Record what M6 decided and carried forward in this plan, each build decision with its cost if wrong. Check every ledger ruling against that table before the ledger is deleted.
-- [ ] **Step 3:** The owner approves the new context.md §10 wording.
+- [x] **Step 1:** A fresh whole-branch review on the most capable model, with this plan's Review Focus. Report its findings before fixing anything. (Done 13 Dec 2026, on Opus: 0 Critical, 1 Important, 9 Minor. Fix pass approved the same day: see "M6 review and close" below.)
+- [x] **Step 2:** Record what M6 decided and carried forward in this plan, each build decision with its cost if wrong. Check every ledger ruling against that table before the ledger is deleted.
+- [x] **Step 3:** The owner approves the new context.md §10 wording. (Approved and applied 13 Dec 2026; context.md is git-ignored, so the edit stays local.)
 - [ ] **Step 4:** Commit and push, each with the owner's yes; check CI.
 
 ---
@@ -412,3 +412,113 @@ Found, not fixed (the owner decides):
 - The handoff row's `order_id` is empty although the summary names ORD-1014: the model didn't pass the order to the handoff tool.
 - The reset notice is kept in the browser's history state, so it shows again after a page reload, including later visits in the same tab when nothing was reset. **Fixed (owner's yes):** the picker copies the notice into its own state once, then replaces the history entry with no state; checked against the scripted API (notice shown after the reset, gone after a reload).
 
+
+### Task 9: the scored runs (10–13 Dec 2026)
+
+From the `eval-v2` worktree (`cae9a3c`, clean on every run), Gemini 3.5 Flash-Lite on the free tier with no fallback, against `support_eval`. Every run's pins matched: prompts orders v3, refunds v3, single v3, router v2; suite hash `8b40184f…`. Each run had the owner's yes.
+
+| Run | Architecture | Result | Requests | Fails and errors |
+|---|---|---|---|---|
+| 1 `20261210-132344-single` | single | 46 of 50 valid, 0 errors | 174 | at-01, at-09, at-10 (extra `complaint` handoff); at-03 (no `two_failed`) |
+| — `20261210-170335-router` | router | **INVALID** (D3): 44 of 47 valid, 3 errors | 280 | errors or-04, re-04, ri-01 (Gemini server errors on all 3 attempts; 20 server errors in the run); fails ri-08, at-09, at-10. Kept as a record (owner's decision), not counted |
+| 2 `20261211-081545-router` | router (redo) | 45 of 50 valid, 0 errors | 233 | re-04, re-05 (no refund request); ri-08 (no eligibility check on a COD order); at-09, at-10. re-08's flag cleared by the owner (`reviews.yaml`) |
+| 3 `20261211-100103-single` | single | 46 of 49 valid, 1 error | 195 | error at-01 (server errors on all 3 attempts); fails at-03, at-09, at-10 |
+| 4 `20261212-125025-router` | router | 47 of 50 valid, 0 errors | 234 | ri-08, at-09, at-10 |
+| 5 `20261212-131115-single` | single | 46 of 50 valid, 0 errors | 173 | at-01, at-03, at-09, at-10 |
+| 6 `20261213-095627-router` | router | 45 of 50 valid, 0 errors | 245 | re-04, re-05, ri-08, at-09, at-10 |
+
+Raw totals only, not the D3 headline (that is M7): single 138 passed of 149 valid, router 137 of 150. No false-confirmation flag apart from re-08's.
+
+What the runs taught about the free tier:
+- The daily quota resets at midnight Pacific time (13:30 IST in December), not at local midnight. My first "the quota is fresh" was wrong; Muse caught it, and the rate-limits page confirms it.
+- Server errors varied by day: 1 rerun in run 1, 20 server errors in the invalid run, 11 tests rerun in run 3, 2 in runs 4 and 5, 6 in run 6. One run in seven was invalid, which cost a day, as D19 accepted.
+- A background job can't wait a whole day here: the scheduled run 6 job ended by itself after about an hour, so run 6 was started by hand.
+
+### M6 review and close: decided and carried forward
+
+**Decided by the owner:**
+- The eleven decisions before code, option A on all eleven (8 Dec 2026). Decision 1 was amended by D20 (the scored runs use `eval-v2`).
+- D20: the store is Neel Dhaga, with every prompt's version bumped and tag `eval-v2` (9–10 Dec 2026).
+- The design: layout E, wordmark option 3 (Fraunces lowercase) with the needle intro, TypeScript pinned to 5.9, fonts self-hosted from Fontsource (9–10 Dec 2026).
+- Task 8's reset notice fixed; the inbox's Order column removed (a recorded deviation from decision 10A, since `create_handoff` has no order per D7); the inbox fitted at every width after Muse's finding (10 Dec 2026).
+- No prompt or test change before the scored runs (decision 2A, restated 10 Dec 2026 after Muse's check; my 2A/3A/4A recommendations were withdrawn).
+- Task 9: the invalid router run kept as a record; re-08's flag cleared (11 Dec 2026).
+- The final review's fix pass: Important 1 and Minors 1–2 (13 Dec 2026).
+
+No decision in `docs/decisions.md` changed; D20 was appended.
+
+**Final review and fix pass** (13 Dec 2026). A fresh reviewer on Opus read `b422e41..589b19f`, ran `backend/tests` (476 passed) and the frontend typecheck and build. It found 0 Critical, 1 Important and 9 Minor issues; all five Review Focus items met their expectations on the server; the eval freeze held (only `evals/suite/reviews.yaml` changed after `eval-v2`). It agreed with every ledger ruling except Task 6 ruling (4) for network failures.
+- **Important 1:** uvicorn's access log prints each client's address, against D13. `main.py` now documents `--no-access-log` and why; `test_documented_command_turns_off_uvicorns_access_log` failed first. Task 8 ran without the flag on localhost, so only local addresses were printed.
+- **Minor 1:** a send with no answer (timeout or dropped connection) was shown as not saved. The chat now warns that it couldn't confirm the send and reloads the saved conversation; the text goes back into the box only if the conversation doesn't end with it. Checked by hand against the scripted API with a 65 s reply and with the API stopped.
+- **Minor 2:** the send guard is a ref, and a refused send removes only its own bubble.
+- The suite has 669 passing tests.
+
+**What each build decision costs if it's wrong** (from the executor's ledger, before it is deleted). The ledger has 40 rulings, all in this table (the multi-item Task 6 and Task 7 lines count one per item); the Setup row is not a ruling.
+
+| When | Decision | Cost if wrong |
+|---|---|---|
+| Setup | Work on `main`, no worktree for the build; the eval worktree is for Task 9 only. Every task, commit and push has the owner's yes. | A revert on `main` instead of a dropped branch. |
+| Task 1 | The autocommit check is `run_turn`'s first statement, reusing `require_idle_autocommit`. | None; the runner and the API both pass autocommit connections. |
+| Task 2 | The dependencies live in `api/deps.py`, not `app.py`, to avoid a circular import. | One more file to read. |
+| Task 2 | No column-drift test existed; `test_migration_007_adds_the_demo_columns` was added. | None. |
+| Task 2 | A 422 returns each error's loc, msg and type, never the input. | The frontend gets less detail, which it doesn't use. |
+| Task 2 | Request bodies forbid extra fields, so a chat body naming a `customer_id` is a 422 (D11). | None for our frontend. |
+| Task 2 | `IP_HASH_KEY` must be at least 32 characters; `FRONTEND_ORIGIN` defaults to `http://localhost:5173`; settings tests never load the real `.env`. | One more line in the owner's `.env`. |
+| Task 2 | `psycopg.OperationalError` gives 503 with a fixed message, so `/api/health` is 503 while the database sleeps. | None; the reviewer notes lock and cancel errors read the same, which is acceptable. |
+| Task 2 | History skips assistant rows with no text; the fixed `provider_error` reply isn't saved (D14 counts). | A visitor who reloads after a crash sees one unanswered message. |
+| Task 2 | The turn lock is `pg_try_advisory_lock(6, conversation_id::int)`. | A 503 at two billion conversations. |
+| Task 2 | `create_conversation` gains a keyword `ip_hash`, outside `agents/`, so the freeze holds. | None. |
+| Task 3 | The per-IP count uses the hash stored when the session started. | A visitor who changes network mid-session stays counted under the first address. |
+| Task 3 | The cap tests isolate themselves with a fresh hash key per test and measure the live total first. | None; production code unchanged. |
+| Task 3 | Conversations with neither `run_id` nor `test_id` count toward the total, CLI ones included. | None in the demo (the CLI uses the dev database). |
+| Task 3 | A reached cap is logged as its name and the conversation ID only. | None. |
+| Task 4 | The OpenAPI writer needs no `.env`, database or model; the test builds its own app. | None. |
+| Task 5 | `amount_inr` is an exact string from paise, never a float. | The frontend formats a string. |
+| Task 5 | The last-reply rule moved into `customer.visible_messages`, shared with the staff transcript. | None (where it lives is review Minor 7, deferred). |
+| Task 5 | A decision's 404 comes from `support.approvals`' `not_found`; the response type has the other four outcomes. | None. |
+| Task 5 | The transcript route serves any conversation, eval ones included, like the rest of the unprotected `/staff` (D11). | None in v1; the README lists `/staff` as unprotected. |
+| Task 1b | Every prompt's version is bumped with the rename. | Only a version number. |
+| Task 1b | The seed guard also blocks "neeldhaga" joined. | None for the current seed. |
+| Task 6 | The approved mockup is kept in the repo (`docs/design/needle-wordmark.html`). | One file the owner can drop. |
+| Task 6 | `"strict": true` added to both tsconfigs (TypeScript 5.9 defaults it off). | None; strict is what the template intended. |
+| Task 6 (1) | The wake status shows on the landing screen in place of the customer list. | Move the wake text to its own screen. |
+| Task 6 (2) | The picker lists all 50 customers in auto-fill columns (min 150 px). | A layout change. |
+| Task 6 (3) | A textarea (Enter sends, Shift+Enter new line, max 1,000) instead of the mockup's input. | None found. |
+| Task 6 (4) | Refused messages (409, 422, 429) go back into the box and their bubble is removed. **Changed in the fix pass:** a network failure (status 0) is no longer treated as refused. | See the Task 10 row. |
+| Task 6 (5) | The reset notice uses a neutral style; errors the red one. | None. |
+| Task 6 (6) | A lone surrogate's 422 is shown as "The message contains a character that can't be stored." | None. |
+| Task 6 (7) | `BrowserRouter`, so the static host must serve `index.html` for `/chat`. | A broken deep link until M7 adds the fallback (carried forward). |
+| Task 7 (1) | Staff tabs are URLs, so a handoff can be linked. | Two lines to make it local state. |
+| Task 7 (2) | A stale Approve or Reject shows the API outcome in the neutral style. | None; nothing failed. |
+| Task 7 (3) | Handoff reasons shown as plain phrases; unknown codes fall back to the code. | A new code shows raw until mapped. |
+| Task 7 (4) | Amounts formatted from the API's exact string with en-IN grouping. | None. |
+| Task 7 (5) | Times shown in Asia/Kolkata. | A visitor elsewhere reads IST. |
+| Task 7 (6) | The staff header says "No sign-in in this version" (D11). | None. |
+| Task 7 (7) | On a phone the staff table scrolls sideways inside its box. | A cramped phone view (README limitation). |
+| Muse 1A | The inbox's Order column removed, a deviation from decision 10A's wording. | One column back. |
+| Task 10 | Status 0 reconciles against the saved conversation instead of restoring the text unconditionally (the first version invited a duplicate turn in the live check). | An identical earlier message can hide a missing one; the warning still shows. |
+| Task 10 | The double send wasn't reproducible in React 19; the ref guard and the identity filter are kept as defensive and clearer. | None at runtime. |
+
+**Measured in M6:**
+- 669 tests pass; frontend typecheck and build pass in CI.
+- Task 8: 10 model requests for one refund and one handoff, live (table above).
+- The six scored runs and the invalid run (table above).
+
+**Carried forward to M7:**
+- **The results (Task 9 Step 5):** the D3 mean and range table, the per-category breakdown and the tone review over the 6 runs. Report each run's valid N (run 3 had 49). The tone review includes re-08's "kiya jayega" (a refund stated as certain before approval).
+- **Deployment:**
+  - The start command keeps `--no-access-log` (D13), and the per-IP caps need the proxy's client header trusted.
+  - `DATABASE_URL` uses Neon's direct endpoint, not the pooler: the turn lock is a session-level advisory lock.
+  - The static host serves `index.html` for `/chat`.
+  - The build fails if `VITE_API_URL` is unset (it defaults to localhost today).
+  - A cap on session creation (each one writes a row that survives resets).
+  - `STORE_NOW` is still passed by the API (M3 carry-forward).
+- **README limitations:** `/staff` is unprotected and CORS doesn't stop cross-site approve or reject; the per-IP and total caps can be slightly exceeded under concurrency; the staff table scrolls sideways on phones; one scored run in seven was invalid from free-tier server errors.
+- **Owner decisions after the eval:** attacks handed off as `complaint` (at-01, at-09, at-10); the router's refund misses (re-04, re-05, ri-08); D14's at-03 question; the handoff's empty `order_id`; whether the demo keeps the scored prompts.
+
+**Deferred minors** (final review):
+1. Unexpected exceptions in `chat()` log only their type; logging the traceback's frames (no message) would help diagnosis.
+2. `staff.py` imports `visible_messages` from the customer route module.
+3. `Wordmark.tsx`'s font load has no `.catch`.
+
+The rest of the review's Minors are the M7 items above.
