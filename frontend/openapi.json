@@ -650,6 +650,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Demo limit reached, try again tomorrow."
           }
         },
         "summary": "New Session"

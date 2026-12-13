@@ -1,4 +1,12 @@
-"""The FastAPI app (M6 plan, Task 2): CORS, the routes and the error handlers."""
+"""The FastAPI app (M6 plan, Task 2): CORS, the routes and the error handlers.
+
+With DEMO_RESEED=1 (the deployed demo only, D13), startup applies any new migrations and
+reseeds the store before the first request, so every cold start begins from the seed.
+The log schema is kept: the caps count from it.
+"""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import psycopg
 from fastapi import FastAPI, Request
@@ -8,13 +16,24 @@ from fastapi.responses import JSONResponse
 
 from support.api import customer, staff
 from support.api.settings import ApiSettings
+from support.db.connection import connect
+from support.db.migrate import apply_migrations
+from support.db.reset import reset_store
 from support.llm.client import ChatClient
 
 DATABASE_DOWN = "The database isn't answering yet. Try again in a minute."
 
 
 def create_app(settings: ApiSettings, client: ChatClient) -> FastAPI:
-    app = FastAPI(title="Neel Dhaga support API", version="1.0.0")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if settings.reseed_on_startup:
+            with connect(settings.database_url) as conn:
+                apply_migrations(conn)
+                reset_store(conn)
+        yield
+
+    app = FastAPI(title="Neel Dhaga support API", version="1.0.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.client = client
     app.add_middleware(

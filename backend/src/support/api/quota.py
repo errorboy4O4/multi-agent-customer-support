@@ -27,6 +27,14 @@ WHERE m.role = 'user'
 """
 
 
+# New demo sessions in the last 24 hours, the same way (M7 decision 5).
+_SESSIONS = """
+SELECT count(*) FILTER (WHERE ip_hash = %(ip_hash)s), count(*)
+FROM log.conversations
+WHERE created_at > now() - interval '24 hours' AND run_id IS NULL AND test_id IS NULL
+"""
+
+
 def hash_ip(address: str, key: str) -> str:
     """HMAC-SHA256 of the address, as hex. Without the key it can't be reversed by trying
     every IPv4 address, as a plain hash could."""
@@ -46,5 +54,19 @@ def check_caps(
     if ip >= caps.per_ip:
         return "ip"
     if total >= caps.total:
+        return "total"
+    return None
+
+
+def check_session_caps(
+    conn: psycopg.Connection, *, ip_hash: str, caps: Caps
+) -> Literal["ip", "total"] | None:
+    """Which session cap one more session would pass, or None."""
+    row = conn.execute(_SESSIONS, {"ip_hash": ip_hash}).fetchone()
+    assert row is not None
+    ip, total = (int(n) for n in row)
+    if ip >= caps.sessions_per_ip:
+        return "ip"
+    if total >= caps.sessions_total:
         return "total"
     return None

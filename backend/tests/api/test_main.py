@@ -12,3 +12,10 @@ def test_documented_command_turns_off_uvicorns_access_log() -> None:
     assert "uvicorn support.api.main:app" in doc
     # uvicorn's access log prints each client's address; behind a proxy that is the visitor's.
     assert "--no-access-log" in doc
+
+
+def test_documented_command_is_the_render_start_command() -> None:
+    doc = ast.get_docstring(ast.parse(MAIN.read_text(encoding="utf-8"))) or ""
+    # Render routes to the port it names, on every interface (M7 decision 3).
+    assert "--host 0.0.0.0" in doc
+    assert "--port $PORT" in doc

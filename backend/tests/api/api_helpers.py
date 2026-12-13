@@ -12,13 +12,22 @@ IP_KEY = "test-ip-hash-key"
 ORIGIN = "http://localhost:5173"
 
 
-def settings_for(url: str, caps: Caps | None = None, ip_key: str = IP_KEY) -> ApiSettings:
+def settings_for(
+    url: str,
+    caps: Caps | None = None,
+    ip_key: str = IP_KEY,
+    *,
+    reseed: bool = False,
+    proxy_hops: int = 0,
+) -> ApiSettings:
     return ApiSettings(
         database_url=url,
         frontend_origin=ORIGIN,
         architecture="router",
         ip_hash_key=ip_key,
         caps=caps or Caps(),
+        reseed_on_startup=reseed,
+        trusted_proxy_hops=proxy_hops,
     )
 
 

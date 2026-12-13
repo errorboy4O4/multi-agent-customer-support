@@ -527,6 +527,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Demo limit reached, try again tomorrow. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     transcript_api_staff_conversations__conversation_id__get: {

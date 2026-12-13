@@ -1,0 +1,34 @@
+# The demo's API on Render's free plan (M7 plan, decisions 3, 4, 7 and 8; D13).
+# Secret values are never in this file: `sync: false` makes Render ask for each one in its
+# dashboard, where the owner pastes it. The frontend is on Vercel (frontend/vercel.json).
+services:
+  - type: web
+    name: neel-dhaga-api
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: backend # backend/.python-version pins Python; uv.lock pins every package
+    buildCommand: uv sync --frozen --no-dev
+    # --no-access-log: uvicorn's access log would print every visitor's address (D13).
+    startCommand: uv run --no-sync uvicorn support.api.main:app --host 0.0.0.0 --port $PORT --no-access-log
+    envVars:
+      - key: DEMO_RESEED # migrate and reseed the store on every start (D13)
+        value: "1"
+      - key: TRUSTED_PROXY_HOPS # Render's proxy appends the visitor's address (decision 4)
+        value: "1"
+      - key: DEMO_ARCHITECTURE
+        value: router
+      - key: LLM_PRIMARY
+        value: gemini
+      - key: LLM_FALLBACK_MODE # Groq fallback, a demo-only Groq project (decision 7)
+        value: always
+      - key: DATABASE_URL # Neon's direct endpoint, not -pooler: the turn lock is a session lock
+        sync: false
+      - key: FRONTEND_ORIGIN # the Vercel URL, the only origin CORS allows
+        sync: false
+      - key: GOOGLE_API_KEY # the demo's own Gemini project (D13)
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: IP_HASH_KEY
+        sync: false

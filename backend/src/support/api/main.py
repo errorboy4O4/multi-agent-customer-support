@@ -1,4 +1,8 @@
-"""The app uvicorn serves: `uv run uvicorn support.api.main:app --no-access-log` from backend/ (M6).
+"""The app uvicorn serves (M6; M7 decision 3).
+
+Locally, from backend/: `uv run uvicorn support.api.main:app --no-access-log`.
+On Render (render.yaml): `uv run --no-sync uvicorn support.api.main:app --host 0.0.0.0
+--port $PORT --no-access-log`, with DEMO_RESEED=1 and TRUSTED_PROXY_HOPS=1.
 
 `--no-access-log` is required: uvicorn's access log prints each client's address, and
 raw IP addresses are never stored or logged (D13). Behind a proxy that address is the

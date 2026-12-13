@@ -12,7 +12,14 @@ KEY = "k" * 32
 
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    for var in ("DATABASE_URL", "FRONTEND_ORIGIN", "DEMO_ARCHITECTURE", "IP_HASH_KEY"):
+    for var in (
+        "DATABASE_URL",
+        "FRONTEND_ORIGIN",
+        "DEMO_ARCHITECTURE",
+        "IP_HASH_KEY",
+        "DEMO_RESEED",
+        "TRUSTED_PROXY_HOPS",
+    ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql://u@localhost/support_dev")
     monkeypatch.setenv("IP_HASH_KEY", KEY)
@@ -55,3 +62,35 @@ def test_a_missing_or_short_ip_hash_key_is_refused(
     with pytest.raises(ConfigError, match="IP_HASH_KEY") as caught:
         load_api_settings(env_file=env)
     assert "abc123" not in str(caught.value)  # never echo the key
+
+
+@pytest.mark.parametrize(
+    ("value", "on"), [(None, False), ("", False), ("0", False), ("true", False), ("1", True)]
+)
+def test_reseed_flag_is_on_only_for_1(
+    env: Path, monkeypatch: pytest.MonkeyPatch, value: str | None, on: bool
+) -> None:
+    # Only the demo sets it, to exactly 1, so a stray value never wipes local data (D13).
+    if value is not None:
+        monkeypatch.setenv("DEMO_RESEED", value)
+    assert load_api_settings(env_file=env).reseed_on_startup is on
+
+
+def test_proxy_hops_default_to_0_and_can_be_set(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_api_settings(env_file=env).trusted_proxy_hops == 0
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "1")
+    assert load_api_settings(env_file=env).trusted_proxy_hops == 1
+
+
+@pytest.mark.parametrize("value", ["-1", "one", "1.5"])
+def test_negative_proxy_hops_is_a_config_error(
+    env: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", value)
+    with pytest.raises(ConfigError, match="TRUSTED_PROXY_HOPS"):
+        load_api_settings(env_file=env)
+
+
+def test_session_caps_default_to_the_planned_numbers(env: Path) -> None:
+    caps = load_api_settings(env_file=env).caps
+    assert (caps.sessions_per_ip, caps.sessions_total) == (20, 300)  # M7 decision 5

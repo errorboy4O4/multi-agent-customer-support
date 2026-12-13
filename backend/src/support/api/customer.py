@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from support.agents.failures import open_handoff
 from support.agents.nodes import FIXED_REPLIES, Outcome
 from support.agents.turn import run_turn
+from support.api.address import client_address
 from support.api.deps import Client, Conn, CurrentSession, Settings
 from support.api.models import (
     ChatRequest,
@@ -24,7 +25,7 @@ from support.api.models import (
     SessionRequest,
     SessionResponse,
 )
-from support.api.quota import check_caps, hash_ip
+from support.api.quota import check_caps, check_session_caps, hash_ip
 from support.api.sessions import start_session
 from support.db.messages import load_messages
 from support.seed.build import STORE_NOW
@@ -52,7 +53,10 @@ def customers(conn: Conn) -> list[Customer]:
     return [Customer(id=row[0], name=row[1]) for row in rows]
 
 
-@router.post("/sessions", responses={404: {"description": NO_CUSTOMER}})
+@router.post(
+    "/sessions",
+    responses={404: {"description": NO_CUSTOMER}, 429: {"description": LIMIT_REACHED}},
+)
 def new_session(
     body: SessionRequest, request: Request, conn: Conn, settings: Settings
 ) -> SessionResponse:
@@ -62,13 +66,21 @@ def new_session(
     ).fetchone()
     if row is None:
         raise HTTPException(404, NO_CUSTOMER)
-    address = request.client.host if request.client else ""
+    peer = request.client.host if request.client else ""
+    address = client_address(
+        request.headers.get("x-forwarded-for"), peer, settings.trusted_proxy_hops
+    )
+    ip_hash = hash_ip(address, settings.ip_hash_key)  # never the raw address (D13)
+    reached = check_session_caps(conn, ip_hash=ip_hash, caps=settings.caps)
+    if reached is not None:
+        logger.info("session cap reached: %s", reached)  # the cap's name only
+        raise HTTPException(429, LIMIT_REACHED)
     try:
         token = start_session(
             conn,
             body.customer_id,
             architecture=settings.architecture,
-            ip_hash=hash_ip(address, settings.ip_hash_key),  # never the raw address (D13)
+            ip_hash=ip_hash,
             now=STORE_NOW,
         )
     except LookupError:  # a reset between the two statements

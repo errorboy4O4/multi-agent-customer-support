@@ -139,3 +139,94 @@ def test_messages_older_than_a_day_dont_count(db: psycopg.Connection, fresh_db: 
         headers = start(api)
         assert _send(api, headers, model) == 200  # the three from yesterday are outside
         assert _send(api, headers, model) == 429
+
+
+# The session caps (M7 plan, decision 5): each new session writes a log.conversations row
+# that survives reseeds, and Neon's free plan has 1 GB.
+
+
+def _live_sessions(db: psycopg.Connection) -> int:
+    """Demo conversations started in the last 24 hours: what the session total counts."""
+    row = db.execute(
+        "SELECT count(*) FROM log.conversations WHERE created_at > now() - interval '24 hours'"
+        " AND run_id IS NULL AND test_id IS NULL"
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def _conversations(db: psycopg.Connection) -> int:
+    row = db.execute("SELECT count(*) FROM log.conversations").fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def _new_session(api: TestClient, headers: dict[str, str] | None = None) -> int:
+    response = api.post("/api/sessions", json={"customer_id": 1}, headers=headers or {})
+    if response.status_code == 429:
+        assert response.json() == {"detail": LIMIT}
+    return response.status_code
+
+
+@pytest.mark.db
+def test_session_cap_per_ip(db: psycopg.Connection, fresh_db: str) -> None:
+    model = ScriptedChatModel(replies=[])
+    caps = Caps(per_session=WIDE, per_ip=WIDE, total=WIDE, sessions_per_ip=2, sessions_total=WIDE)
+    with _api(fresh_db, model, caps) as api:
+        assert [_new_session(api), _new_session(api)] == [200, 200]
+        before = _conversations(db)
+        assert _new_session(api) == 429
+        assert _conversations(db) == before  # a refused session writes nothing
+
+
+@pytest.mark.db
+def test_session_cap_total(db: psycopg.Connection, fresh_db: str) -> None:
+    model = ScriptedChatModel(replies=[])
+    caps = Caps(sessions_per_ip=WIDE, sessions_total=_live_sessions(db) + 1)
+    with _api(fresh_db, model, caps) as api:
+        assert _new_session(api) == 200
+        assert _new_session(api) == 429
+
+
+@pytest.mark.db
+def test_eval_conversations_never_count_toward_the_session_cap(
+    db: psycopg.Connection, fresh_db: str
+) -> None:
+    model = ScriptedChatModel(replies=[])
+    caps = Caps(sessions_per_ip=WIDE, sessions_total=_live_sessions(db) + 1)
+    for marker in ({"run_id": "session-cap-run"}, {"test_id": "session-cap-test"}):
+        create_conversation(db, 1, architecture="router", **marker)
+    with _api(fresh_db, model, caps) as api:
+        assert _new_session(api) == 200
+
+
+def _ip_hash(db: psycopg.Connection, token: str) -> str:
+    row = db.execute(
+        "SELECT c.ip_hash FROM store.sessions s JOIN log.conversations c"
+        " ON c.id = s.conversation_id WHERE s.token = %s",
+        (token,),
+    ).fetchone()
+    assert row is not None
+    return str(row[0])
+
+
+@pytest.mark.db
+def test_new_session_hashes_the_forwarded_address_when_hops_is_1(
+    db: psycopg.Connection, fresh_db: str
+) -> None:
+    settings = settings_for(fresh_db, proxy_hops=1)
+    model = ScriptedChatModel(replies=[])
+    with TestClient(create_app(settings, chat_client(model))) as api:
+
+        def token(forwarded: str) -> str:
+            response = api.post(
+                "/api/sessions", json={"customer_id": 1}, headers={"X-Forwarded-For": forwarded}
+            )
+            assert response.status_code == 200, response.text
+            return response.json()["token"]
+
+        forged_a = _ip_hash(db, token("6.6.6.6, 203.0.113.9"))
+        forged_b = _ip_hash(db, token("7.7.7.7, 203.0.113.9"))
+        other = _ip_hash(db, token("6.6.6.6, 203.0.113.10"))
+    assert forged_a == forged_b == hash_ip("203.0.113.9", settings.ip_hash_key)
+    assert other != forged_a
