@@ -85,3 +85,5 @@ jobs:
 
       - name: Build
         run: npm run build
+        env:
+          VITE_API_URL: http://localhost:8000 # a placeholder: the build refuses to run without one
