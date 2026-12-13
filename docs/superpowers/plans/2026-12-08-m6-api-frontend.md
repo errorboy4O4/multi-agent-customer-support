@@ -367,8 +367,8 @@ Task 9 can start any time after Task 1b's tag is pushed, alongside Tasks 2–8 (
   - Check that the first run's pins show prompts orders/refunds/single v3 and router v2, and the suite hash recorded in Task 1b's ledger line.
   - The owner creates the worktree's `.env`, with `DATABASE_URL` pointing at `support_eval` and the eval key.
   - Create the `support_eval` database and run migrations from the worktree.
-- [ ] **Step 3: Run the 6 runs.** With the owner's yes for each: one single run and one router run a day, at most (D19: 444 of 500 requests for the pair). Resume a stopped run with `--resume`.
-- [ ] **Step 4: Process each run.**
+- [x] **Step 3: Run the 6 runs.** With the owner's yes for each: one single run and one router run a day, at most (D19: 444 of 500 requests for the pair). Resume a stopped run with `--resume`.
+- [x] **Step 4: Process each run.**
   - Summarise it.
   - The owner reviews any false-confirmation flags (M5 decision 5; `reviews.yaml`).
   - Copy the `.json` and `.md` into `main`'s `evals/results/suite/`, and commit them with the owner's yes.
