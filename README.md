@@ -13,35 +13,25 @@ It was built to answer one interview question with data instead of opinion: *is 
 ## How it works
 
 ```mermaid
-flowchart LR
-    subgraph web["React app on Vercel"]
-        chat["Chat, as a seeded customer"]
-        staff["/staff: refund approvals, handoff inbox"]
+flowchart TB
+    chat["Customer chat, React on Vercel"]
+    staff["Staff screens at /staff"]
+    turn["FastAPI on Render: run_turn, quota caps"]
+    subgraph graph["LangGraph graph, router architecture"]
+        gate["gate"] --> router["router"]
+        router --> orders["orders agent"]
+        router --> refunds["refunds agent"]
+        router --> handoff["handoff node"]
     end
-
-    subgraph api["FastAPI on Render"]
-        turn["run_turn: one turn at a time per conversation, quota caps"]
-        subgraph graph["LangGraph graph, router architecture"]
-            gate["gate"]
-            router["router"]
-            orders["orders agent"]
-            refunds["refunds agent"]
-            handoff["handoff node"]
-        end
-        tools["tools: plain Python, an allow-list per agent, customer from the session"]
-        policy["policy: eligibility and amount computed in code"]
-        approve["approve and pay out: plain code, no LLM"]
-        wrapper["LLM wrapper: logs every call"]
-    end
-
-    db[("Postgres on Neon: store schema, reseeded; log schema, kept")]
+    tools["tools: allow-list per agent"]
+    policy["policy: eligibility and amount"]
+    approve["approve and pay out, no LLM"]
+    wrapper["LLM wrapper, logs every call"]
+    db[("Postgres on Neon")]
     gemini["Gemini 3.5 Flash-Lite"]
     groq["Groq gpt-oss-120b"]
 
-    chat -->|session token| turn --> gate --> router
-    router --> orders
-    router --> refunds
-    router --> handoff
+    chat -->|session token| turn --> gate
     orders <--> tools
     refunds <--> tools
     handoff --> tools
@@ -55,7 +45,7 @@ flowchart LR
     wrapper -.->|fallback, live app only| groq
 ```
 
-- **One customer turn is one graph run.**
+- **One customer turn is one graph run,** and a conversation runs one turn at a time (a database lock per conversation).
   - The gate runs first. It ends the turn without a model call if the conversation is closed, and forces a handoff after two failed turns.
   - The router picks a specialist, or sends technical problems, complaints and requests for a person straight to the handoff node, which calls `create_handoff` in code.
   - A specialist alternates model call and tool calls until it replies, with at most 6 model calls per turn and LangGraph's recursion limit set to 20.
