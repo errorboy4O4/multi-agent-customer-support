@@ -1,27 +1,28 @@
 """The staff routes: refund approvals and the handoff inbox (M6 plan, decision 10).
 
-Unprotected in v1, a README limitation (D11). A decision records no staff identity (M3
-carry-forward). Approve and reject call support.approvals, the only code that writes a
-payout: one decision per request, and the payout copies the request's amount (D3).
+Every route needs a staff token (M8; D22): the router-wide require_staff, so a route added
+here can't ship open. Each decision records the staff email in decided_by. Approve and
+reject call support.approvals, the only code that writes a payout: one decision per
+request, and the payout copies the request's amount (D3).
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from support.api.customer import visible_messages
-from support.api.deps import Conn
+from support.api.deps import Conn, StaffEmail, require_staff
 from support.api.models import Decision, Handoff, Refund, RefundItem, Transcript
 from support.approvals import Decision as Made
 from support.approvals import approve_refund, reject_refund
 from support.seed.build import STORE_NOW
 
-router = APIRouter(prefix="/staff")
+router = APIRouter(prefix="/staff", dependencies=[Depends(require_staff)])
 
 NO_REQUEST = "No such refund request."
 NO_CONVERSATION = "No such conversation."
 
 _REFUNDS = """
 SELECT r.id, r.order_id, c.full_name, r.amount_paise, r.refund_method, r.reason, r.status,
-       p.id IS NOT NULL, r.created_at, r.decided_at
+       p.id IS NOT NULL, r.created_at, r.decided_at, r.decided_by
 FROM store.refund_requests r
 JOIN store.customers c ON c.id = r.customer_id
 LEFT JOIN store.payouts p ON p.refund_request_id = r.id
@@ -64,21 +65,22 @@ def refunds(conn: Conn) -> list[Refund]:
             paid=row[7],
             created_at=row[8],
             decided_at=row[9],
+            decided_by=row[10],
         )
         for row in conn.execute(_REFUNDS).fetchall()
     ]
 
 
 @router.post("/refunds/{request_id}/approve", responses={404: {"description": NO_REQUEST}})
-def approve(request_id: int, conn: Conn) -> Decision:
+def approve(request_id: int, conn: Conn, staff: StaffEmail) -> Decision:
     """Approve and pay out once. A second click, or Approve after Reject, writes nothing and
     says what was already decided (M3)."""
-    return _decision(approve_refund(conn, request_id, STORE_NOW))
+    return _decision(approve_refund(conn, request_id, STORE_NOW, decided_by=staff))
 
 
 @router.post("/refunds/{request_id}/reject", responses={404: {"description": NO_REQUEST}})
-def reject(request_id: int, conn: Conn) -> Decision:
-    return _decision(reject_refund(conn, request_id, STORE_NOW))
+def reject(request_id: int, conn: Conn, staff: StaffEmail) -> Decision:
+    return _decision(reject_refund(conn, request_id, STORE_NOW, decided_by=staff))
 
 
 def _decision(made: Made) -> Decision:

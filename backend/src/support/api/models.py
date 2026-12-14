@@ -84,7 +84,7 @@ class History(BaseModel):
     closed: bool
 
 
-# The staff screens (M6 plan, Task 5; decision 10). /staff is unprotected in v1 (D11).
+# The staff screens (M6 plan, Task 5; decision 10). Staff sign in with Google (M8; D22).
 
 
 class RefundItem(BaseModel):
@@ -105,6 +105,7 @@ class Refund(BaseModel):
     paid: bool  # false for an approved request with no payout (M3 decision 3 (i))
     created_at: datetime
     decided_at: datetime | None
+    decided_by: str | None  # the staff email; None for the seed's decisions (M8)
 
 
 class Decision(BaseModel):

@@ -279,6 +279,17 @@
             ],
             "title": "Decided At"
           },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -331,7 +342,8 @@
           "status",
           "paid",
           "created_at",
-          "decided_at"
+          "decided_at",
+          "decided_by"
         ],
         "title": "Refund",
         "type": "object"
@@ -718,6 +730,22 @@
               "title": "Conversation Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-staff-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Staff-Token"
+            }
           }
         ],
         "responses": {
@@ -752,6 +780,24 @@
       "get": {
         "description": "Every handoff, newest first. Read-only in v1: no Close (decision 10).",
         "operationId": "handoffs_api_staff_handoffs_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-staff-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Staff-Token"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -766,6 +812,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Handoffs"
@@ -914,6 +970,24 @@
       "get": {
         "description": "Every refund request, newest first.",
         "operationId": "refunds_api_staff_refunds_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-staff-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Staff-Token"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -928,6 +1002,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Refunds"
@@ -945,6 +1029,22 @@
             "schema": {
               "title": "Request Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-staff-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Staff-Token"
             }
           }
         ],
@@ -987,6 +1087,22 @@
             "schema": {
               "title": "Request Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-staff-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Staff-Token"
             }
           }
         ],

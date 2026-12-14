@@ -37,6 +37,7 @@ def _decide(
     request_id: int,
     now: datetime,
     status: Literal["approved", "rejected"],
+    decided_by: str,
 ) -> Decision:
     _check(conn, now)
     with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
@@ -45,9 +46,9 @@ def _decide(
         # request first, Postgres waits for it to commit, then checks `status = 'pending'`
         # again, so only one decision is ever made.
         row = cur.execute(
-            "UPDATE store.refund_requests SET status = %s, decided_at = %s"
+            "UPDATE store.refund_requests SET status = %s, decided_at = %s, decided_by = %s"
             " WHERE id = %s AND status = 'pending' RETURNING amount_paise, refund_method",
-            (status, now, request_id),
+            (status, now, decided_by, request_id),
         ).fetchone()
         if row is None:
             return _current(cur, request_id)
@@ -84,11 +85,16 @@ def _current(cur: psycopg.Cursor[tuple], request_id: int) -> Decision:
     return Decision(_ALREADY[status], request_id, payout_id)
 
 
-def approve_refund(conn: psycopg.Connection, request_id: int, now: datetime) -> Decision:
-    """Approve a pending request and pay it out in one transaction, dated `now`."""
-    return _decide(conn, request_id, now, "approved")
+def approve_refund(
+    conn: psycopg.Connection, request_id: int, now: datetime, *, decided_by: str
+) -> Decision:
+    """Approve a pending request and pay it out in one transaction, dated `now`. The
+    staff email is recorded on the request (M8; D22)."""
+    return _decide(conn, request_id, now, "approved", decided_by)
 
 
-def reject_refund(conn: psycopg.Connection, request_id: int, now: datetime) -> Decision:
+def reject_refund(
+    conn: psycopg.Connection, request_id: int, now: datetime, *, decided_by: str
+) -> Decision:
     """Reject a pending request. Its items can be refunded again (D10 rule b)."""
-    return _decide(conn, request_id, now, "rejected")
+    return _decide(conn, request_id, now, "rejected", decided_by)

@@ -3,9 +3,10 @@ Focus 4). The `api` fixture resets the store before and after each test."""
 
 import psycopg
 import pytest
-from api_helpers import start
+from api_helpers import STAFF_EMAIL, staff_login, start
 from fakes import ScriptedChatModel
 from fastapi.testclient import TestClient
+from google_keys import FakeGoogleKeys
 from langchain_core.messages import AIMessage
 
 from support.agents.nodes import FIXED_REPLIES
@@ -14,6 +15,13 @@ pytestmark = pytest.mark.db
 
 PENDING = 2  # seeded: ORD-1018
 UNPAID = 3  # seeded: ORD-1019, approved with no payout (M3 decision 3 (i))
+
+
+@pytest.fixture(autouse=True)
+def signed_in(api: TestClient, google: FakeGoogleKeys, db: psycopg.Connection) -> None:
+    """Every request in this file carries a staff token (M8 Task 3; D22)."""
+    db.execute("DELETE FROM auth.staff_sessions")
+    api.headers.update(staff_login(api, google))
 
 
 def _payouts(db: psycopg.Connection, request_id: int) -> list[int]:
@@ -59,6 +67,7 @@ def test_refunds_list_shows_seed_requests_with_paid_flag(
         "reason": unpaid["reason"],
         "status": "approved",
         "paid": False,
+        "decided_by": None,  # the seed's decision predates staff sign-in (M8)
     }
     assert unpaid["reason"] and unpaid["decided_at"]
     assert by_order["ORD-1017"]["paid"] is True
@@ -150,3 +159,17 @@ def test_handoff_from_a_chat_appears_with_its_transcript(
 def test_unknown_conversation_is_404(api: TestClient) -> None:
     response = api.get("/api/staff/conversations/999999999")
     assert (response.status_code, response.json()) == (404, {"detail": "No such conversation."})
+
+
+@pytest.mark.parametrize(("action", "status"), [("approve", "approved"), ("reject", "rejected")])
+def test_a_decision_records_who_made_it(
+    api: TestClient, db: psycopg.Connection, action: str, status: str
+) -> None:
+    _decide(api, PENDING, action)
+    row = db.execute(
+        "SELECT status, decided_by FROM store.refund_requests WHERE id = %s", (PENDING,)
+    ).fetchone()
+    assert row == (status, STAFF_EMAIL)
+    listed = {r["id"]: r for r in api.get("/api/staff/refunds").json()}
+    assert listed[PENDING]["decided_by"] == STAFF_EMAIL
+    assert listed[UNPAID]["decided_by"] is None  # the seed's decision predates sign-in

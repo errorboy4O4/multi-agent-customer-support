@@ -46,7 +46,7 @@ def create_app(
         CORSMiddleware,  # only the frontend may call the API from a browser (D13)
         allow_origins=[settings.frontend_origin],
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", "X-Session-Token"],
+        allow_headers=["Content-Type", "X-Session-Token", "X-Staff-Token"],
     )
     app.include_router(customer.router, prefix="/api")
     app.include_router(staff_auth.router, prefix="/api")

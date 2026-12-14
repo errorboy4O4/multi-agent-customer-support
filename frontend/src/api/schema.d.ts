@@ -335,6 +335,8 @@ export interface components {
             customer_name: string;
             /** Decided At */
             decided_at: string | null;
+            /** Decided By */
+            decided_by: string | null;
             /** Id */
             id: number;
             /** Items */
@@ -607,7 +609,9 @@ export interface operations {
     transcript_api_staff_conversations__conversation_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-staff-token"?: string | null;
+            };
             path: {
                 conversation_id: number;
             };
@@ -645,7 +649,9 @@ export interface operations {
     handoffs_api_staff_handoffs_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-staff-token"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -658,6 +664,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Handoff"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -781,7 +796,9 @@ export interface operations {
     refunds_api_staff_refunds_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-staff-token"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -796,12 +813,23 @@ export interface operations {
                     "application/json": components["schemas"]["Refund"][];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     approve_api_staff_refunds__request_id__approve_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-staff-token"?: string | null;
+            };
             path: {
                 request_id: number;
             };
@@ -839,7 +867,9 @@ export interface operations {
     reject_api_staff_refunds__request_id__reject_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-staff-token"?: string | null;
+            };
             path: {
                 request_id: number;
             };

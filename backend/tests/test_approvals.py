@@ -78,7 +78,7 @@ def test_approve_pays_out_exact_amount(
             made = request_refund(_ctx(db, customer_id), order_id, item_ids, "Too big")
         request_id = int(made["request_id"].removeprefix("RR-"))
     before = table_hashes(db)
-    decision = approve_refund(db, request_id, LATER)
+    decision = approve_refund(db, request_id, LATER, decided_by="staff@example.com")
     assert decision == Decision("approved", request_id, NEXT_PAYOUT)
     assert _request(db, request_id) == ("approved", LATER)
     # The payout copies the request: nobody passes an amount or a method.
@@ -90,7 +90,9 @@ def test_approve_pays_out_exact_amount(
 
 def test_reject_pays_nothing_and_frees_items(db: psycopg.Connection) -> None:
     before = table_hashes(db)
-    assert reject_refund(db, PENDING, LATER) == Decision("rejected", PENDING, None)
+    assert reject_refund(db, PENDING, LATER, decided_by="staff@example.com") == Decision(
+        "rejected", PENDING, None
+    )
     assert _request(db, PENDING) == ("rejected", LATER)
     assert _payouts(db, PENDING) == []
     after = table_hashes(db)
@@ -105,7 +107,9 @@ def test_reject_pays_nothing_and_frees_items(db: psycopg.Connection) -> None:
 @pytest.mark.parametrize("action", ["approve", "reject"])
 def test_approve_unknown_request(db: psycopg.Connection, action: str, request_id: int) -> None:
     before = table_hashes(db)
-    assert DECIDE[action](db, request_id, LATER) == Decision("not_found", request_id, None)
+    assert DECIDE[action](db, request_id, LATER, decided_by="staff@example.com") == Decision(
+        "not_found", request_id, None
+    )
     assert table_hashes(db) == before
 
 
@@ -121,10 +125,10 @@ def test_approve_unknown_request(db: psycopg.Connection, action: str, request_id
 def test_second_decision_returns_current_state(
     db: psycopg.Connection, first: str, second: str, outcome: Outcome
 ) -> None:
-    decided = DECIDE[first](db, PENDING, LATER)
+    decided = DECIDE[first](db, PENDING, LATER, decided_by="staff@example.com")
     before = table_hashes(db)
     # Later, so a second write would show in decided_at.
-    again = DECIDE[second](db, PENDING, LATER + timedelta(days=1))
+    again = DECIDE[second](db, PENDING, LATER + timedelta(days=1), decided_by="staff@example.com")
     assert again == Decision(outcome, PENDING, decided.payout_id)
     assert table_hashes(db) == before
 
@@ -142,7 +146,7 @@ def test_seeded_decisions_return_current_state(
     db: psycopg.Connection, action: str, request_id: int, decision: Decision
 ) -> None:
     before = table_hashes(db)
-    assert DECIDE[action](db, request_id, LATER) == decision
+    assert DECIDE[action](db, request_id, LATER, decided_by="staff@example.com") == decision
     assert table_hashes(db) == before
 
 
@@ -151,7 +155,9 @@ def test_approved_without_payout_is_not_paid(db: psycopg.Connection, action: str
     # RR-3 on ORD-1019: approved in the seed, never paid. Nothing in v1 can pay it, and the
     # pending -> approved update is the only way to create a payout (M3 decision 3 (i)).
     before = table_hashes(db)
-    assert DECIDE[action](db, 3, LATER) == Decision("already_approved", 3, None)
+    assert DECIDE[action](db, 3, LATER, decided_by="staff@example.com") == Decision(
+        "already_approved", 3, None
+    )
     assert table_hashes(db) == before
 
 
@@ -172,14 +178,16 @@ def test_failed_payout_leaves_request_pending(db: psycopg.Connection) -> None:
             " FOR EACH ROW EXECUTE FUNCTION store.fail_payout_for_test()"
         )
         with pytest.raises(psycopg.errors.RestrictViolation, match="request is approved\n"):
-            approve_refund(db, PENDING, LATER)
+            approve_refund(db, PENDING, LATER, decided_by="staff@example.com")
     finally:
         db.execute("DROP FUNCTION store.fail_payout_for_test() CASCADE")  # its trigger too
     assert table_hashes(db) == before
     assert _request(db, PENDING) == ("pending", None)
     # With the fault gone, the same call works. Its payout is 17, not 16: a rollback
     # doesn't give back an ID the failed insert took, so payout IDs can have gaps.
-    assert approve_refund(db, PENDING, LATER) == Decision("approved", PENDING, NEXT_PAYOUT + 1)
+    assert approve_refund(db, PENDING, LATER, decided_by="staff@example.com") == Decision(
+        "approved", PENDING, NEXT_PAYOUT + 1
+    )
 
 
 # --- paid_on in get_order ---------------------------------------------------------------
@@ -188,17 +196,21 @@ def test_failed_payout_leaves_request_pending(db: psycopg.Connection) -> None:
 def test_approval_sets_paid_on(db: psycopg.Connection) -> None:
     assert _paid_on(db, 3, "ORD-1018") == [("pending_approval", None)]
     # 20:00 UTC on 4 Dec is 01:30 on 5 Dec in India: a UTC date would say the 4th.
-    approve_refund(db, PENDING, datetime(2026, 12, 4, 20, 0, tzinfo=UTC))
+    approve_refund(
+        db, PENDING, datetime(2026, 12, 4, 20, 0, tzinfo=UTC), decided_by="staff@example.com"
+    )
     assert _paid_on(db, 3, "ORD-1018") == [("approved", "2026-12-05")]
-    approve_refund(db, PENDING, datetime(2026, 12, 9, 12, 0, tzinfo=UTC))
+    approve_refund(
+        db, PENDING, datetime(2026, 12, 9, 12, 0, tzinfo=UTC), decided_by="staff@example.com"
+    )
     assert _paid_on(db, 3, "ORD-1018") == [("approved", "2026-12-05")]
 
 
 def test_paid_on_stays_null_without_a_payout(db: psycopg.Connection) -> None:
-    reject_refund(db, PENDING, LATER)
+    reject_refund(db, PENDING, LATER, decided_by="staff@example.com")
     assert _paid_on(db, 3, "ORD-1018") == [("rejected", None)]
     for decide in (approve_refund, reject_refund):
-        decide(db, 3, LATER)
+        decide(db, 3, LATER, decided_by="staff@example.com")
         # Approved, but not paid: the agent mustn't say the money was sent (D3).
         assert _paid_on(db, 4, "ORD-1019") == [("approved", None)]
 
@@ -216,11 +228,11 @@ def test_approvals_refuse_a_connection_they_cannot_commit_on(
     before = table_hashes(db2)
     # `conn` isn't autocommit: its work would be lost when its transaction rolls back.
     with pytest.raises(RuntimeError, match="autocommit"):
-        DECIDE[action](conn, PENDING, LATER)
+        DECIDE[action](conn, PENDING, LATER, decided_by="staff@example.com")
     # Inside an open transaction, conn.transaction() would only be a savepoint.
     with db.transaction():
         with pytest.raises(RuntimeError, match="open transaction"):
-            DECIDE[action](db, PENDING, LATER)
+            DECIDE[action](db, PENDING, LATER, decided_by="staff@example.com")
     assert table_hashes(db2) == before
 
 
@@ -229,7 +241,7 @@ def test_approvals_refuse_a_naive_now(db: psycopg.Connection, action: str) -> No
     # Postgres would read it in its own time zone, so the date could be wrong.
     before = table_hashes(db)
     with pytest.raises(ValueError, match="naive"):
-        DECIDE[action](db, PENDING, datetime(2026, 12, 1, 12, 0))
+        DECIDE[action](db, PENDING, datetime(2026, 12, 1, 12, 0), decided_by="staff@example.com")
     assert table_hashes(db) == before
 
 
@@ -258,7 +270,9 @@ def _first_decision_waits_for(
             ).fetchone()
             assert paid is not None
             payout_id = paid[0]
-        waiting = run_in_thread(lambda: DECIDE[second](db2, PENDING, LATER))
+        waiting = run_in_thread(
+            lambda: DECIDE[second](db2, PENDING, LATER, decided_by="staff@example.com")
+        )
         wait_until_blocked(db, db2.info.backend_pid)
     return payout_id, waiting.result(timeout=5)
 
