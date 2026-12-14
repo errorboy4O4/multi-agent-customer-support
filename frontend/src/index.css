@@ -82,6 +82,11 @@ a { color: var(--indigo); }
 .head { padding: 18px 24px 12px; }
 .head h1 { font-size: 18px; font-weight: 600; }
 .head p { color: var(--muted); }
+/* Staff sign-in (M8): Google draws its own button; the box keeps the page from jumping. */
+.sign-in { max-width: 560px; }
+.sign-in .alert { margin: 14px 0 0; color: var(--danger); } /* beats .head p's muted grey */
+.sign-in .alert.info { color: var(--ink); }
+.google-button { min-height: 44px; margin-top: 18px; }
 .decision { margin: 0 24px 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .decision.failed { border-color: #ecd3d3; background: #fdf6f6; color: var(--danger); }
 /* relative: the screen-reader-only header text is positioned inside the scroll box, not the page */

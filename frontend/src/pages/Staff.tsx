@@ -1,8 +1,9 @@
-// The staff screens (M6 plan, Task 7): refund approvals and the handoff inbox.
-// Unprotected in v1, a README limitation (D11). A decision records no staff identity.
+// The staff screens (M6 plan, Task 7): refund approvals and the handoff inbox. Staff sign in
+// with Google first (M8; D22); the API checks the allowlist, and each decision records who made it.
 import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom'
-import { api, type Decision, type Handoff, type Refund } from '../api/client'
+import { api, STAFF_SIGNED_OUT, staffSession, whenStaffSignedOut, type Decision, type Handoff, type Refund } from '../api/client'
+import { GoogleSignIn } from '../components/GoogleSignIn'
 import { Transcript } from '../components/Transcript'
 import type { Wake } from '../components/useWake'
 import { WakeScreen } from '../components/WakeScreen'
@@ -55,13 +56,13 @@ function outcome(d: Decision): string {
 
 type Lists = { refunds: Refund[] | null; handoffs: Handoff[] | null; error: string | null; reload: () => void }
 
-function useLists(awake: boolean): Lists {
+function useLists(ready: boolean): Lists {
   const [refunds, setRefunds] = useState<Refund[] | null>(null)
   const [handoffs, setHandoffs] = useState<Handoff[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [round, setRound] = useState(0)
   useEffect(() => {
-    if (!awake) return
+    if (!ready) return
     let live = true
     Promise.all([api.get('/api/staff/refunds'), api.get('/api/staff/handoffs')])
       .then(([r, h]) => {
@@ -74,33 +75,75 @@ function useLists(awake: boolean): Lists {
     return () => {
       live = false
     }
-  }, [awake, round])
+  }, [ready, round])
   return { refunds, handoffs, error, reload: useCallback(() => setRound((n) => n + 1), []) }
 }
 
 export function Staff({ wake }: { wake: Wake }) {
-  const lists = useLists(wake.status === 'awake')
+  const [email, setEmail] = useState(staffSession.email())
+  const [notice, setNotice] = useState<string | null>(null)
+  const signedIn = email !== null && staffSession.token() !== null
+  const lists = useLists(wake.status === 'awake' && signedIn)
   const waiting = lists.refunds?.filter((r) => r.status === 'pending').length ?? 0
+
+  // A 401 on a staff route (expired, signed out elsewhere, removed from the list): back to
+  // sign-in, saying so. The customer's chat session isn't touched.
+  useEffect(
+    () =>
+      whenStaffSignedOut(() => {
+        setEmail(null)
+        setNotice(STAFF_SIGNED_OUT)
+      }),
+    [],
+  )
+
+  async function signOut() {
+    try {
+      await api.post('/api/staff/logout')
+    } catch {
+      // Signed out on this device either way: the token is dropped below.
+    }
+    staffSession.end()
+    setEmail(null)
+    setNotice(null)
+  }
 
   return (
     <div className="staff">
       <header className="bar">
         <Wordmark size={22} />
-        <nav aria-label="Staff">
-          <NavLink to="/staff" end>
-            Refund requests{waiting > 0 && <span className="n">{waiting}</span>}
-          </NavLink>
-          <NavLink to="/staff/handoffs">
-            Handoffs{lists.handoffs && lists.handoffs.length > 0 && <span className="n">{lists.handoffs.length}</span>}
-          </NavLink>
-        </nav>
-        <span className="bar-note">Staff view of the demo. No sign-in in this version.</span>
+        {signedIn && (
+          <nav aria-label="Staff">
+            <NavLink to="/staff" end>
+              Refund requests{waiting > 0 && <span className="n">{waiting}</span>}
+            </NavLink>
+            <NavLink to="/staff/handoffs">
+              Handoffs{lists.handoffs && lists.handoffs.length > 0 && <span className="n">{lists.handoffs.length}</span>}
+            </NavLink>
+          </nav>
+        )}
+        {signedIn && (
+          <span className="bar-note">
+            Signed in as {email}{' '}
+            <button type="button" className="ghost" onClick={signOut}>
+              Sign out
+            </button>
+          </span>
+        )}
       </header>
       <main>
         {wake.status !== 'awake' ? (
           <div className="head">
             <WakeScreen wake={wake} />
           </div>
+        ) : !signedIn ? (
+          <SignIn
+            notice={notice}
+            onSignedIn={(signedInAs) => {
+              setNotice(null)
+              setEmail(signedInAs)
+            }}
+          />
         ) : lists.error ? (
           <div className="head">
             <div className="alert" role="alert">
@@ -117,6 +160,46 @@ export function Staff({ wake }: { wake: Wake }) {
           </Routes>
         )}
       </main>
+    </div>
+  )
+}
+
+function SignIn({ notice, onSignedIn }: { notice: string | null; onSignedIn: (email: string) => void }) {
+  const [error, setError] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
+
+  const onCredential = useCallback(
+    async (credential: string) => {
+      setChecking(true)
+      setError(null)
+      try {
+        const signed = await api.post('/api/staff/login', { credential })
+        staffSession.start(signed.token, signed.email)
+        onSignedIn(signed.email)
+      } catch (e) {
+        setError((e as Error).message)
+      } finally {
+        setChecking(false)
+      }
+    },
+    [onSignedIn],
+  )
+
+  return (
+    <div className="head sign-in">
+      <h1>Staff sign-in</h1>
+      <p>Sign in with a Google account on the staff list to approve refunds and read the handoff inbox.</p>
+      {notice && !error && (
+        <p className="alert info" role="status">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
+      {checking ? <p className="muted">Checking your sign-in…</p> : <GoogleSignIn onCredential={onCredential} />}
     </div>
   )
 }
@@ -173,6 +256,7 @@ function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () =
                 <th className="num">Amount</th>
                 <th>Requested</th>
                 <th>Status</th>
+                <th>Decided by</th>
                 <th>
                   <span className="sr-only">Actions</span>
                 </th>
@@ -194,6 +278,7 @@ function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () =
                     <td>
                       <span className={`label ${s.tone}`}>{s.label}</span>
                     </td>
+                    <td className="nowrap muted">{r.decided_by ?? ''}</td>
                     <td>
                       {r.status === 'pending' && (
                         <div className="actions">

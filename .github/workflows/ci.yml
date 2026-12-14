@@ -87,3 +87,4 @@ jobs:
         run: npm run build
         env:
           VITE_API_URL: http://localhost:8000 # a placeholder: the build refuses to run without one
+          VITE_GOOGLE_CLIENT_ID: placeholder.apps.googleusercontent.com # the same, for staff sign-in (M8)

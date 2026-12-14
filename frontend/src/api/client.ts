@@ -28,7 +28,26 @@ export const session = {
   },
 }
 
+// The staff token (M8; D22) is kept apart from the customer's: a tab can hold both, and
+// losing one must not end the other.
+const STAFF_TOKEN = 'neel-dhaga.staffToken'
+const STAFF_EMAIL = 'neel-dhaga.staffEmail'
+
+export const staffSession = {
+  token: () => sessionStorage.getItem(STAFF_TOKEN),
+  email: () => sessionStorage.getItem(STAFF_EMAIL),
+  start(token: string, email: string) {
+    sessionStorage.setItem(STAFF_TOKEN, token)
+    sessionStorage.setItem(STAFF_EMAIL, email)
+  },
+  end() {
+    sessionStorage.removeItem(STAFF_TOKEN)
+    sessionStorage.removeItem(STAFF_EMAIL)
+  },
+}
+
 export const SESSION_LOST = 'The demo was reset. Pick a customer to start again.'
+export const STAFF_SIGNED_OUT = 'Your staff session ended. Sign in again.'
 const UNREACHABLE = "Can't reach the demo server. Check your connection, then try again."
 
 export class ApiError extends Error {
@@ -49,6 +68,15 @@ export function whenSessionLost(handler: () => void) {
   onSessionLost = handler
 }
 
+// The staff page sets this: a 401 on a staff route ends only the staff session.
+let onStaffSignedOut = () => {}
+export function whenStaffSignedOut(handler: () => void) {
+  onStaffSignedOut = handler
+}
+
+const STAFF_PATH = '/api/staff/'
+const LOGIN_PATH = '/api/staff/login' // its 401 means "that Google sign-in didn't work", shown as is
+
 type Json<R> = R extends { content: { 'application/json': infer T } } ? T : never
 type GetPath = { [P in keyof paths]: paths[P]['get'] extends never | undefined ? never : P }[keyof paths]
 type PostPath = { [P in keyof paths]: paths[P]['post'] extends never | undefined ? never : P }[keyof paths]
@@ -67,8 +95,9 @@ function fill(path: string, params?: Record<string, string | number>): string {
 async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = 60_000): Promise<T> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const token = session.token()
-  if (token) headers['X-Session-Token'] = token
+  const staff = path.startsWith(STAFF_PATH)
+  const token = staff ? staffSession.token() : session.token()
+  if (token) headers[staff ? 'X-Staff-Token' : 'X-Session-Token'] = token
 
   let response: Response
   try {
@@ -82,7 +111,12 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
     throw new ApiError(0, UNREACHABLE)
   }
 
-  if (response.status === 401) {
+  if (response.status === 401 && staff && path !== LOGIN_PATH) {
+    staffSession.end()
+    onStaffSignedOut()
+    throw new ApiError(401, STAFF_SIGNED_OUT)
+  }
+  if (response.status === 401 && !staff) {
     session.end()
     onSessionLost()
     throw new ApiError(401, SESSION_LOST)
