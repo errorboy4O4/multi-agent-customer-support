@@ -35,11 +35,13 @@ def db_url() -> str:
 
 @pytest.fixture(scope="session")
 def fresh_db(db_url: str) -> str:
-    """Drop both schemas and the migrations table, apply every migration, load the seed."""
+    """Drop every schema the migrations make, and the migrations table, apply every
+    migration, load the seed."""
     with connect(db_url) as conn:
         conn.autocommit = True
         conn.execute("DROP SCHEMA IF EXISTS store CASCADE")
         conn.execute("DROP SCHEMA IF EXISTS log CASCADE")
+        conn.execute("DROP SCHEMA IF EXISTS auth CASCADE")  # 008, staff sign-in (M8)
         conn.execute("DROP TABLE IF EXISTS public.schema_migrations")
         apply_migrations(conn)
         reset_store(conn)

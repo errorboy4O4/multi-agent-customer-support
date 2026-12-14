@@ -10,6 +10,7 @@ from typing import cast, get_args
 
 from dotenv import load_dotenv
 
+from support.auth.staff import parse_allowlist
 from support.db.conversations import Architecture
 from support.llm.config import ENV_FILE, ConfigError
 
@@ -36,6 +37,8 @@ class ApiSettings:
     frontend_origin: str  # the only origin CORS allows
     architecture: Architecture  # the graph every demo conversation runs (decision 6)
     ip_hash_key: str
+    google_client_id: str  # the staff sign-in's OAuth client (M8; D22); public, not a secret
+    staff_emails: frozenset[str]  # STAFF_EMAILS, lowercased: who may sign in as staff
     caps: Caps = field(default_factory=Caps)
     reseed_on_startup: bool = False  # DEMO_RESEED=1: migrate and reseed on start (D13)
     trusted_proxy_hops: int = 0  # TRUSTED_PROXY_HOPS: proxies in front (M7 decision 4)
@@ -55,6 +58,12 @@ def load_api_settings(env_file: Path = ENV_FILE) -> ApiSettings:
             f"IP_HASH_KEY must be set to a random string of at least {MIN_KEY_LENGTH}"
             " characters (see .env.example)"
         )
+    client_id = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+    if not client_id:
+        raise ConfigError("GOOGLE_CLIENT_ID is not set: add it to .env (see .env.example)")
+    staff = parse_allowlist(os.environ.get("STAFF_EMAILS") or "")
+    if not staff:
+        raise ConfigError("STAFF_EMAILS must list at least one staff email (see .env.example)")
     hops = os.environ.get("TRUSTED_PROXY_HOPS") or "0"
     if not hops.isdigit():
         raise ConfigError("TRUSTED_PROXY_HOPS must be a whole number, 0 or more")
@@ -63,6 +72,8 @@ def load_api_settings(env_file: Path = ENV_FILE) -> ApiSettings:
         frontend_origin=os.environ.get("FRONTEND_ORIGIN") or DEFAULT_ORIGIN,
         architecture=cast(Architecture, architecture),  # checked above
         ip_hash_key=key,
+        google_client_id=client_id,
+        staff_emails=staff,
         reseed_on_startup=os.environ.get("DEMO_RESEED") == "1",
         trusted_proxy_hops=int(hops),
     )

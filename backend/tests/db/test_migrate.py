@@ -51,3 +51,22 @@ def test_migration_007_adds_the_demo_columns(conn: psycopg.Connection) -> None:
         ("log", "conversations", "ip_hash", "text", "YES"),
         ("store", "sessions", "conversation_id", "bigint", "YES"),
     ]
+
+
+def test_migration_008_adds_staff_sessions_and_decided_by(conn: psycopg.Connection) -> None:
+    # Staff sign-in (M8 Task 2; D22): sessions outside the store schema, so the demo
+    # reseed keeps them, and who decided each refund (nullable: the seed's rows predate it).
+    rows = conn.execute(
+        "SELECT table_schema, table_name, column_name, data_type, is_nullable"
+        " FROM information_schema.columns"
+        " WHERE (table_schema, table_name) = ('auth', 'staff_sessions')"
+        " OR (table_schema, table_name, column_name) = ('store', 'refund_requests', 'decided_by')"
+        " ORDER BY table_schema, column_name"
+    ).fetchall()
+    assert rows == [
+        ("auth", "staff_sessions", "created_at", "timestamp with time zone", "NO"),
+        ("auth", "staff_sessions", "email", "text", "NO"),
+        ("auth", "staff_sessions", "expires_at", "timestamp with time zone", "NO"),
+        ("auth", "staff_sessions", "token_hash", "text", "NO"),
+        ("store", "refund_requests", "decided_by", "text", "YES"),
+    ]

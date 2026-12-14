@@ -14,8 +14,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from support.api import customer, staff
+from support.api import customer, staff, staff_auth
 from support.api.settings import ApiSettings
+from support.auth.google import KeyLookup
+from support.auth.google import google_keys as _google_keys
 from support.db.connection import connect
 from support.db.migrate import apply_migrations
 from support.db.reset import reset_store
@@ -24,7 +26,9 @@ from support.llm.client import ChatClient
 DATABASE_DOWN = "The database isn't answering yet. Try again in a minute."
 
 
-def create_app(settings: ApiSettings, client: ChatClient) -> FastAPI:
+def create_app(
+    settings: ApiSettings, client: ChatClient, *, google_keys: KeyLookup | None = None
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.reseed_on_startup:
@@ -36,6 +40,8 @@ def create_app(settings: ApiSettings, client: ChatClient) -> FastAPI:
     app = FastAPI(title="Neel Dhaga support API", version="1.0.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.client = client
+    # Google's published keys, for checking staff sign-ins (M8; D22). Tests pass their own.
+    app.state.google_keys = google_keys or _google_keys()
     app.add_middleware(
         CORSMiddleware,  # only the frontend may call the API from a browser (D13)
         allow_origins=[settings.frontend_origin],
@@ -43,6 +49,7 @@ def create_app(settings: ApiSettings, client: ChatClient) -> FastAPI:
         allow_headers=["Content-Type", "X-Session-Token"],
     )
     app.include_router(customer.router, prefix="/api")
+    app.include_router(staff_auth.router, prefix="/api")
     app.include_router(staff.router, prefix="/api")
 
     @app.exception_handler(RequestValidationError)

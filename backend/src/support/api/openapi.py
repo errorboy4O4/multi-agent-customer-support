@@ -27,15 +27,22 @@ def _never_used(cfg: LLMConfig) -> BaseChatModel:
     raise RuntimeError("writing the schema never calls a model")
 
 
+def _no_keys(token: str) -> Any:
+    raise AssertionError("the schema never checks a token")
+
+
 def schema() -> dict[str, Any]:
     settings = ApiSettings(
         database_url="postgresql://unused/unused",
         frontend_origin="http://localhost:5173",
         architecture="router",
         ip_hash_key="unused",
+        google_client_id="unused",
+        staff_emails=frozenset({"unused@example.com"}),
     )
     cfg = AppLLMConfig(primary=_PLACEHOLDER, fallback=None, fallback_mode="off", eval_mode=False)
-    return create_app(settings, ChatClient(cfg, model_factory=_never_used)).openapi()
+    client = ChatClient(cfg, model_factory=_never_used)
+    return create_app(settings, client, google_keys=_no_keys).openapi()
 
 
 def write_schema(path: Path = SCHEMA_FILE) -> None:

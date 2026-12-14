@@ -10,6 +10,7 @@ import pytest
 from api_helpers import chat_client, settings_for
 from fakes import ScriptedChatModel
 from fastapi.testclient import TestClient
+from google_keys import FakeGoogleKeys
 
 from support.api.app import create_app
 
@@ -20,8 +21,17 @@ def model() -> ScriptedChatModel:
     return ScriptedChatModel(replies=[])
 
 
+@pytest.fixture(scope="session")
+def google() -> FakeGoogleKeys:
+    """Plays Google: signs ID tokens, and serves the key that checks them (M8 Task 2)."""
+    return FakeGoogleKeys()
+
+
 @pytest.fixture
-def api(db: psycopg.Connection, fresh_db: str, model: ScriptedChatModel) -> Iterator[TestClient]:
+def api(
+    db: psycopg.Connection, fresh_db: str, model: ScriptedChatModel, google: FakeGoogleKeys
+) -> Iterator[TestClient]:
     # `db` resets the store before and after, so every test starts from the seed.
-    with TestClient(create_app(settings_for(fresh_db), chat_client(model))) as client:
+    app = create_app(settings_for(fresh_db), chat_client(model), google_keys=google.lookup)
+    with TestClient(app) as client:
         yield client

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from support.api.settings import Caps, load_api_settings
+from support.auth.staff import parse_allowlist
 from support.llm.config import ConfigError
 
 KEY = "k" * 32
@@ -19,10 +20,14 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         "IP_HASH_KEY",
         "DEMO_RESEED",
         "TRUSTED_PROXY_HOPS",
+        "GOOGLE_CLIENT_ID",
+        "STAFF_EMAILS",
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql://u@localhost/support_dev")
     monkeypatch.setenv("IP_HASH_KEY", KEY)
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "client.apps.googleusercontent.com")
+    monkeypatch.setenv("STAFF_EMAILS", "staff@example.com")
     return tmp_path / "missing.env"  # no file: only the variables set here count
 
 
@@ -94,3 +99,34 @@ def test_negative_proxy_hops_is_a_config_error(
 def test_session_caps_default_to_the_planned_numbers(env: Path) -> None:
     caps = load_api_settings(env_file=env).caps
     assert (caps.sessions_per_ip, caps.sessions_total) == (20, 300)  # M7 decision 5
+
+
+def test_allowlist_ignores_case_and_spaces() -> None:
+    assert parse_allowlist(" Staff@Example.com , ,b@x.in ") == frozenset(
+        {"staff@example.com", "b@x.in"}
+    )
+
+
+def test_staff_settings_are_read(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("STAFF_EMAILS", "A@x.in, b@x.in")
+    settings = load_api_settings(env_file=env)
+    assert settings.google_client_id == "client.apps.googleusercontent.com"
+    assert settings.staff_emails == frozenset({"a@x.in", "b@x.in"})
+
+
+def test_google_client_id_is_required(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GOOGLE_CLIENT_ID")
+    with pytest.raises(ConfigError, match="GOOGLE_CLIENT_ID"):
+        load_api_settings(env_file=env)
+
+
+@pytest.mark.parametrize("value", [None, " , "])
+def test_staff_emails_are_required(
+    env: Path, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("STAFF_EMAILS")
+    else:
+        monkeypatch.setenv("STAFF_EMAILS", value)
+    with pytest.raises(ConfigError, match="STAFF_EMAILS"):
+        load_api_settings(env_file=env)

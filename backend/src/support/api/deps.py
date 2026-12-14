@@ -9,11 +9,13 @@ from fastapi import Depends, Header, HTTPException, Request
 
 from support.api.sessions import session_conversation
 from support.api.settings import ApiSettings
+from support.auth.staff import end_staff_session, is_staff, staff_session_email
 from support.db.connection import connect
 from support.llm.client import ChatClient
 from support.tools.context import SessionError
 
 SESSION_LOST = "The demo was reset. Pick a customer to start again."
+STAFF_SIGNED_OUT = "Sign in as staff to continue."
 
 
 def _connection(request: Request) -> Iterator[psycopg.Connection]:
@@ -49,3 +51,22 @@ def _session(
 
 
 CurrentSession = Annotated[tuple[int, int], Depends(_session)]
+
+
+def require_staff(
+    conn: Conn, settings: Settings, x_staff_token: Annotated[str | None, Header()] = None
+) -> str:
+    """The signed-in staff email (M8; D22). The allowlist is checked on every request, so
+    an email removed from STAFF_EMAILS is signed out at its next request."""
+    if not x_staff_token:
+        raise HTTPException(401, STAFF_SIGNED_OUT)
+    email = staff_session_email(conn, x_staff_token)
+    if email is None:
+        raise HTTPException(401, STAFF_SIGNED_OUT)
+    if not is_staff(email, settings.staff_emails):
+        end_staff_session(conn, x_staff_token)
+        raise HTTPException(401, STAFF_SIGNED_OUT)
+    return email
+
+
+StaffEmail = Annotated[str, Depends(require_staff)]

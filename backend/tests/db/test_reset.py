@@ -113,3 +113,16 @@ def test_db_counts_match_seed(db: psycopg.Connection, seed: Seed) -> None:
         expected = len(getattr(seed, SEEDED_TABLES[table])) if table in SEEDED_TABLES else 0
         assert _count(db, table) == expected, table
     assert (_count(db, "customers"), _count(db, "products"), _count(db, "orders")) == (50, 41, 201)
+
+
+def test_reset_keeps_staff_sessions(db: psycopg.Connection) -> None:
+    # The deployed demo reseeds on every start (D13); staff stay signed in (M8 decision 5).
+    db.execute("INSERT INTO auth.staff_sessions (token_hash, email) VALUES ('h-reset', 'a@b.in')")
+    try:
+        reset_store(db)
+        row = db.execute(
+            "SELECT email FROM auth.staff_sessions WHERE token_hash = 'h-reset'"
+        ).fetchone()
+        assert row == ("a@b.in",)
+    finally:
+        db.execute("DELETE FROM auth.staff_sessions WHERE token_hash = 'h-reset'")

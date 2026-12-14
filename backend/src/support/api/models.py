@@ -34,6 +34,20 @@ class SessionResponse(BaseModel):
     customer_name: str
 
 
+class StaffLogin(_Request):
+    # Google's ID token. Real ones are about 1,000-1,500 characters (M8 Task 2).
+    credential: str = Field(min_length=1, max_length=4096)
+
+
+class StaffSession(BaseModel):
+    token: str
+    email: str
+
+
+class StaffMe(BaseModel):
+    email: str
+
+
 class ChatRequest(_Request):
     text: Annotated[str, Field(max_length=MAX_MESSAGE_LENGTH)]
 

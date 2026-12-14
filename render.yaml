@@ -32,3 +32,7 @@ services:
         sync: false
       - key: IP_HASH_KEY
         sync: false
+      - key: GOOGLE_CLIENT_ID # staff sign-in's OAuth client (D22); you paste it in the dashboard
+        sync: false
+      - key: STAFF_EMAILS # who may sign in to /staff (D22); kept out of the repo
+        sync: false
