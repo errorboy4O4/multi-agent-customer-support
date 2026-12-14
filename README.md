@@ -12,37 +12,25 @@ It was built to answer one interview question with data instead of opinion: *is 
 
 ## How it works
 
+The React app is on Vercel, the FastAPI backend on Render, and Postgres on Neon.
+
+### A customer turn
+
 ```mermaid
 flowchart TB
-    chat["Customer chat, React on Vercel"]
-    staff["Staff screens at /staff"]
-    turn["FastAPI on Render: run_turn, quota caps"]
+    chat["Customer chat"] -->|session token| turn["FastAPI: run_turn, quota caps"]
+    turn --> gate
     subgraph graph["LangGraph graph, router architecture"]
         gate["gate"] --> router["router"]
         router --> orders["orders agent"]
         router --> refunds["refunds agent"]
         router --> handoff["handoff node"]
     end
-    tools["tools: allow-list per agent"]
-    policy["policy: eligibility and amount"]
-    approve["approve and pay out, no LLM"]
-    wrapper["LLM wrapper, logs every call"]
-    db[("Postgres on Neon")]
-    gemini["Gemini 3.5 Flash-Lite"]
-    groq["Groq gpt-oss-120b"]
-
-    chat -->|session token| turn --> gate
-    orders <--> tools
+    orders <--> tools["tools: allow-list per agent"]
     refunds <--> tools
     handoff --> tools
-    tools --> policy
-    tools --> db
-    staff --> approve --> db
-    router -.-> wrapper
-    orders -.-> wrapper
-    refunds -.-> wrapper
-    wrapper -.-> gemini
-    wrapper -.->|fallback, live app only| groq
+    tools --> policy["policy: eligibility and amount"]
+    tools --> db[("Postgres")]
 ```
 
 - **One customer turn is one graph run,** and a conversation runs one turn at a time (a database lock per conversation).
@@ -51,11 +39,26 @@ flowchart TB
   - A specialist alternates model call and tool calls until it replies, with at most 6 model calls per turn and LangGraph's recursion limit set to 20.
 - **The single-agent baseline** is the same graph without the router: gate → one agent with every tool. It uses the same tools, wrapper and policy code, so a difference in the results comes from the architecture.
 - **The tools never trust the model.** The customer always comes from the session token, never from a model argument. Another customer's order is "not found", with no details. `request_refund` re-runs the ownership and policy checks on the server and computes the amount itself.
+- **Every model call goes through one small wrapper.**
+  - The live app uses Gemini 3.5 Flash-Lite and falls back to Groq `gpt-oss-120b` on a 429, a 5xx or a timeout. Evals never fall back.
+  - Each call is logged with its tokens and latency in `log.llm_calls`.
+- **Memory is the log.** There's no checkpointer: each turn loads the conversation from `log.messages`.
+
+### The money path
+
+```mermaid
+flowchart TB
+    refunds["refunds agent"] -->|request_refund| pending["refund request, pending"]
+    staff["staff, on /staff"] -->|Approve| pay["approve and pay out: plain code, no LLM"]
+    pending --> pay
+    pay --> payout["payout row, one per request"]
+```
+
+- **No LLM is on this path.** The agent can only create a pending request; a person approves it, and server code records the payout.
 - **The database enforces two money rules: one claim per item and one payout per request.**
   - A partial unique index stops an order item from being in two refund requests that weren't rejected, so two simultaneous requests for it can't both succeed.
   - A unique constraint allows one payout per request, so two clicks on Approve can't pay twice.
   - A refund's amount and method are checked in code, by the policy module, not by the database.
-- **Memory is the log.** There's no checkpointer: each turn loads the conversation from `log.messages`, and every model call is logged with its tokens and latency in `log.llm_calls`.
 
 ## Results
 
