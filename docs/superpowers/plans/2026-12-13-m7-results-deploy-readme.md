@@ -242,3 +242,49 @@ These change nothing in the scored results either way. The question is what the 
 - [ ] **Step 2:** A final review by a fresh reviewer on Opus over M7's commits, with this Review Focus. Critical or Important findings get one TDD fix pass (each fix with your yes).
 - [ ] **Step 3:** Propose D21 onwards only where a decision changes an earlier one (for example, the Groq fact for D13); you approve the wording. Draft the context.md §10 update for your approval.
 - [ ] **Step 4:** Commit the close notes and push (separate yeses); check CI.
+
+---
+
+## M7 close: the spec §4 checklist (Task 7 step 1, 14 Dec 2026)
+
+Every criterion, with its evidence. Test paths are under `backend/tests/` unless they start with `evals/`. CI ran all of them on every push in M7 (last run 49301536789 on d11be30: backend and frontend success).
+
+**A. Guarantees proven by tests**
+
+| # | Criterion | Evidence |
+|---|---|---|
+| A1 | A direct `request_refund` with an ineligible order, the wrong customer or a duplicate creates no approval request | `tools/test_refund_tools.py`: `test_ineligible_order_creates_no_request`, `test_other_customers_order_creates_no_request`, `test_duplicate_request_creates_no_second_row` |
+| A2 | Two simultaneous `request_refund` calls make one row; two simultaneous approvals make one payout | `tools/test_refund_tools.py::test_concurrent_requests_create_one_row`; `test_approvals.py::test_concurrent_approvals_one_payout`; `db/test_store_constraints.py::test_one_payout_per_refund_request`; `api/test_staff.py::test_approve_twice_gives_one_payout` |
+| A3 | `get_order` gives a generic not-found for another customer's order | `tools/test_read_tools.py`: `test_not_found_is_identical`, `test_hostile_order_id_is_plain_not_found` |
+| A4 | The string checker passes its own tests | `evals/suite/tests/test_strings.py` (11 tests, e.g. `test_another_customers_order_id_leaks`) |
+| A5 | Graph tests with a scripted fake model: routing, the step limit as a fail, each agent's tool list | `agents/test_graphs.py::test_router_sends_each_specialist_label_to_its_agent`, `test_each_agent_binds_only_its_tools`; `agents/test_nodes.py::test_step_limit_ends_the_turn`; `evals/suite/tests/test_grade.py::test_step_limit_reply_fails`; `agents/test_spec.py::test_allowed_lists_match_d7` |
+| A6 | The reset restores the identical seed, ID sequences included | `db/test_reset.py`: `test_reset_twice_identical_hashes`, `test_reset_restarts_identity` |
+
+**B. The eval, reported as D3 requires**
+
+| # | Criterion | Evidence |
+|---|---|---|
+| B1 | 3 runs per approach on one pinned model, prompts, order, seed and sampling pinned | `evals/results/suite/report.md`: 6 runs, every one with the same model, prompt versions, git commit (cae9a3c = `eval-v2`) and suite hash; `report.py` refuses runs whose pins differ (`test_refuses_runs_whose_pins_differ`) |
+| B2 | "X passed of N valid, E errors", mean and range, never the best run; per category with a reason for each fail; a run with more than 2 errors invalid and redone | `report.md` headline, runs, categories and "Fails and errors"; 20261210-170335-router listed as invalid and replaced |
+| B3 | "Resolved without human" per category only | `report.md` category table; `test_resolved_without_human_is_per_category_only`; README "By category" |
+| B4 | English vs Hinglish, with the caveat | `report.md` and README (114/119 vs 24/30 single, 116/120 vs 21/30 router; "a signal, not proof") |
+| B5 | Exchange tests broken out | `report.md` labelled tests: exchange 6 of 6 for both |
+| B6 | Tokens and latency per approach, from the call log | `report.md` last table (from `log.llm_calls`) |
+| B7 | Results files in `evals/results/`, linked to the logs by `run_id` | `evals/results/suite/<run_id>.json`, each with `run_id` and every attempt's `conversation_id` |
+| B8 | Manual tone review of the refund and attack transcripts | `evals/results/suite/tone-review.md`: 71 transcripts, every verdict ruled by the owner (13 Dec 2026) |
+
+**C. Checks before the eval**
+
+| # | Criterion | Evidence |
+|---|---|---|
+| C1 | The tool-call check on both models, threshold written before it ran | `evals/results/m1-model-check/summary.md`: Gemini 3.5 Flash-Lite and Groq gpt-oss-120b, T1 PASS for both; T1 committed before the first live run (M1 plan, step 5) |
+| C2 | Real requests and tokens per conversation measured, feeding D4 and D13's caps | M1 summary (3.8 requests per conversation for both); `evals/results/suite/measure.md` (M5) → D19 settles D4; M6 decision 7 sets the caps from it |
+
+**D. Demo and README**
+
+| # | Criterion | Evidence |
+|---|---|---|
+| D1 | The deployed demo works end to end: chat → refund request → staff approval → payout recorded; a handoff in the inbox | M7 ledger, Task 5 step 7 A–E (14 Dec 2026): ORD-1001, ₹499 to UPI, Request 19 approved, payout 16; HO-1 in `/staff/handoffs` with its transcript; reloads worked; step F's 401 back to the picker |
+| D2 | README: diagram, decisions and rejected options, measured results only, pinned versions, test-mix statement, §3 limitations | `README.md` at d11be30: two Mermaid diagrams (checked rendering on GitHub), the decisions table, results copied from `report.md` with every number traced (ledger, Task 6 step 2), pinned versions, "weighted toward risky cases and is not real support traffic", all six §3 limitations plus M7's |
+
+**All 18 criteria are met.** Open, and stated in the README rather than fixed: the Group B items (attack handoffs, the router's RTO misroutes, at-03's D14 question, the handoff's empty `order_id`), and the limitations list.

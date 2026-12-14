@@ -14,7 +14,7 @@ services:
     envVars:
       - key: DEMO_RESEED # migrate and reseed the store on every start (D13)
         value: "1"
-      - key: TRUSTED_PROXY_HOPS # Render's proxy appends the visitor's address (decision 4)
+      - key: TRUSTED_PROXY_HOPS # 1: forged entries are ignored (checked live); whether hop 1 is the visitor is unconfirmed (M7 close)
         value: "1"
       - key: DEMO_ARCHITECTURE
         value: router

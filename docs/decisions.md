@@ -490,6 +490,16 @@ Options considered (for the decisions log):
 - B. Keep Bunvaro: it passed D16's check with nothing found. Rejected by the owner.
 - C. Pick another name: rejected by the owner.
 
+## D21. D13's Groq check: a separate Groq project splits requests, not tokens (decided 14 Dec 2026, M7 plan decision 7)
+
+- **D13 left open** whether Groq's limits can be separated for the demo the way Gemini's are.
+- **The answer** (Groq's projects docs, checked 13 Dec 2026): each project has its own request quota, but token limits apply to the whole organisation and can't be set per project.
+- **Decision:** the demo keeps the Groq fallback (`LLM_FALLBACK_MODE=always`) with a key from its own Groq project. Requests are separate from development; tokens are shared, and the total cap (120 messages a day) is what bounds them. D13's text stays unchanged.
+
+Options considered:
+- **A. Keep the fallback with a separate project: chosen.**
+- B. Gemini only in the demo: one key fewer, but a Gemini failure shows visitors the fixed "try again" reply. Rejected.
+
 ---
 
 ## Open items (logged 25 Nov 2026; not decided yet)
