@@ -500,6 +500,15 @@ Options considered:
 - **A. Keep the fallback with a separate project: chosen.**
 - B. Gemini only in the demo: one key fewer, but a Gemini failure shows visitors the fixed "try again" reply. Rejected.
 
+## D22. Staff sign-in: Google ID token, an email allowlist and our own staff session (decided 14 Dec 2026, M8 plan)
+
+- `/staff` and every `/api/staff/*` route except `POST /api/staff/login` need a staff token. The backend verifies Google's ID token itself (signature, `aud`, `iss`, `exp` with 60 s leeway, `email_verified`), checks `STAFF_EMAILS`, and issues a random 8-hour staff token stored only as its SHA-256 hash in `auth.staff_sessions`. Each request re-checks the allowlist, so removing an email signs that person out.
+- The token travels in an `X-Staff-Token` header, as D11's customer token does: no cookies, and a script on another site can't attach it.
+- Approve and reject record the staff email in `store.refund_requests.decided_by`.
+- The public demo no longer lets visitors approve refunds; the README shows the flow as a GIF.
+- Customers still use D11's "continue as" picker; this is staff sign-in only.
+- Options considered: the table in the M8 plan's Decisions section (`docs/superpowers/plans/2026-12-14-m8-staff-auth.md`).
+
 ---
 
 ## Open items (logged 25 Nov 2026; not decided yet)
