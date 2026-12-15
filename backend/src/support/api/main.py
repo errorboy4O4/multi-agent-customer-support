@@ -2,7 +2,8 @@
 
 Locally, from backend/: `uv run uvicorn support.api.main:app --no-access-log`.
 On Render (render.yaml): `uv run --no-sync uvicorn support.api.main:app --host 0.0.0.0
---port $PORT --no-access-log`, with DEMO_RESEED=1 and TRUSTED_PROXY_HOPS=1.
+--port $PORT --no-access-log`, with DEMO_RESEED=1 and TRUST_CF_CONNECTING_IP=1 (D24;
+TRUSTED_PROXY_HOPS=1 is set too but unused there).
 
 `--no-access-log` is required: uvicorn's access log prints each client's address, and
 raw IP addresses are never stored or logged (D13). Behind a proxy that address is the

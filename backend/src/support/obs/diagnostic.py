@@ -29,8 +29,9 @@ def proxy_diagnostic_line(
     """`chosen_hash` is the hash the caps used and `source` where its address came from
     (D24), so the line shows which address that was."""
     xff = headers.getlist("x-forwarded-for")
-    # The caps read the first X-Forwarded-For header (client_address), so its entries are
-    # the ones shown; a second header would show up in the count.
+    # With source=hops the caps read the first X-Forwarded-For header (client_address), so
+    # its entries are the ones shown; a second header would show up in the count. With
+    # source=cf or unidentified the caps never read X-Forwarded-For (D24).
     entries = [e.strip() for e in (xff[0] if xff else "").split(",") if e.strip()]
     cf = headers.get("cf-connecting-ip")
     return " ".join(
