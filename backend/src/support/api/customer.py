@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from support.agents.failures import open_handoff
 from support.agents.nodes import FIXED_REPLIES, Outcome
 from support.agents.turn import run_turn
-from support.api.address import client_address
+from support.api.address import visitor_address
 from support.api.deps import Client, Conn, CurrentSession, Settings
 from support.api.models import (
     ChatRequest,
@@ -68,14 +68,24 @@ def new_session(
     if row is None:
         raise HTTPException(404, NO_CUSTOMER)
     peer = request.client.host if request.client else ""
-    address = client_address(
-        request.headers.get("x-forwarded-for"), peer, settings.trusted_proxy_hops
+    address, source = visitor_address(
+        request.headers,
+        peer,
+        trust_cf=settings.trust_cf_connecting_ip,
+        trusted_hops=settings.trusted_proxy_hops,
     )
+    if source == "unidentified":  # fail closed (D24): one shared count, no address logged
+        logger.warning(
+            "visitor address: CF-Connecting-IP missing or invalid; using the shared"
+            " unidentified count"
+        )
     ip_hash = hash_ip(address, settings.ip_hash_key)  # never the raw address (D13)
     if settings.proxy_diagnostic:  # one short checking window only (D23)
         logger.info(
             "%s",
-            proxy_diagnostic_line(request.headers, peer, settings.ip_hash_key, chosen_hash=ip_hash),
+            proxy_diagnostic_line(
+                request.headers, peer, settings.ip_hash_key, chosen_hash=ip_hash, source=source
+            ),
         )
     reached = check_session_caps(conn, ip_hash=ip_hash, caps=settings.caps)
     if reached is not None:

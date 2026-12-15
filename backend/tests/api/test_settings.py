@@ -23,6 +23,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         "GOOGLE_CLIENT_ID",
         "STAFF_EMAILS",
         "PROXY_DIAGNOSTIC",
+        "TRUST_CF_CONNECTING_IP",
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql://u@localhost/support_dev")
@@ -143,3 +144,23 @@ def test_proxy_diagnostic_is_on_only_for_1(
     if value is not None:
         monkeypatch.setenv("PROXY_DIAGNOSTIC", value)
     assert load_api_settings(env_file=env).proxy_diagnostic is on
+
+
+@pytest.mark.parametrize(("value", "on"), [(None, False), ("", False), ("0", False), ("1", True)])
+def test_trust_cf_connecting_ip_is_off_unless_1(
+    env: Path, monkeypatch: pytest.MonkeyPatch, value: str | None, on: bool
+) -> None:
+    # On only where Cloudflare is always in front: render.yaml (D24).
+    if value is not None:
+        monkeypatch.setenv("TRUST_CF_CONNECTING_IP", value)
+    assert load_api_settings(env_file=env).trust_cf_connecting_ip is on
+
+
+@pytest.mark.parametrize("value", ["true", "yes", "2", " 1"])
+def test_trust_cf_connecting_ip_typo_is_a_config_error(
+    env: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    # A typo must not leave the caps silently counting proxy hops.
+    monkeypatch.setenv("TRUST_CF_CONNECTING_IP", value)
+    with pytest.raises(ConfigError, match="TRUST_CF_CONNECTING_IP must be 0 or 1"):
+        load_api_settings(env_file=env)

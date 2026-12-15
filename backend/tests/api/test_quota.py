@@ -1,5 +1,6 @@
 """IP hashing and the quota caps (M6 plan, decisions 7 and 8; D13)."""
 
+import logging
 import uuid
 
 import psycopg
@@ -9,6 +10,7 @@ from fakes import ScriptedChatModel
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 
+from support.api.address import UNIDENTIFIED
 from support.api.app import create_app
 from support.api.quota import hash_ip
 from support.api.settings import Caps
@@ -230,3 +232,61 @@ def test_new_session_hashes_the_forwarded_address_when_hops_is_1(
         other = _ip_hash(db, token("6.6.6.6, 203.0.113.10"))
     assert forged_a == forged_b == hash_ip("203.0.113.9", settings.ip_hash_key)
     assert other != forged_a
+
+
+# D24: on Render the caps count CF-Connecting-IP, and fail closed without it.
+
+CF_VISITOR = "203.0.113.7"
+
+
+def _cf_session(api: TestClient, headers: dict[str, str]) -> str:
+    response = api.post("/api/sessions", json={"customer_id": 1}, headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()["token"]
+
+
+@pytest.mark.db
+def test_with_cf_trusted_the_session_hashes_cf_connecting_ip(
+    db: psycopg.Connection, fresh_db: str
+) -> None:
+    settings = settings_for(fresh_db, proxy_hops=1, trust_cf=True, ip_key=f"cf-{uuid.uuid4()}")
+    with TestClient(create_app(settings, chat_client(ScriptedChatModel(replies=[])))) as api:
+        a = _ip_hash(
+            db,
+            _cf_session(
+                api,
+                {
+                    "CF-Connecting-IP": CF_VISITOR,
+                    "X-Forwarded-For": f"6.6.6.6, {CF_VISITOR}, 10.0.0.2",
+                },
+            ),
+        )
+        b = _ip_hash(
+            db,
+            _cf_session(
+                api,
+                {
+                    "CF-Connecting-IP": CF_VISITOR,
+                    "X-Forwarded-For": f"7.7.7.7, {CF_VISITOR}, 10.0.0.3",
+                },
+            ),
+        )
+    assert a == b == hash_ip(CF_VISITOR, settings.ip_hash_key)
+
+
+@pytest.mark.db
+def test_with_cf_trusted_a_missing_header_is_the_shared_unidentified_count(
+    db: psycopg.Connection, fresh_db: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING, logger="support")
+    settings = settings_for(fresh_db, proxy_hops=1, trust_cf=True, ip_key=f"cf-{uuid.uuid4()}")
+    with TestClient(create_app(settings, chat_client(ScriptedChatModel(replies=[])))) as api:
+        stored = _ip_hash(db, _cf_session(api, {"X-Forwarded-For": "192.0.2.1"}))
+    assert stored == hash_ip(UNIDENTIFIED, settings.ip_hash_key)
+    warnings = [
+        r
+        for r in caplog.records
+        if r.levelno == logging.WARNING and "visitor address" in r.getMessage()
+    ]
+    assert len(warnings) == 1
+    assert "192.0.2.1" not in caplog.text and "testclient" not in caplog.text

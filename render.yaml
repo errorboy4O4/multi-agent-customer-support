@@ -16,7 +16,11 @@ services:
         value: "1"
       # PROXY_DIAGNOSTIC (M9; D23) is deliberately not listed: the owner adds it as 1 in the
       # dashboard for one short checking window, then deletes it. Off unless set.
-      - key: TRUSTED_PROXY_HOPS # 1: forged entries are ignored (checked live); whether hop 1 is the visitor is unconfirmed (M7 close)
+      # The per-IP caps count CF-Connecting-IP (D24): Cloudflare sets it and refuses a request
+      # whose client sent one (measured 15 Dec 2026). Missing or invalid: one shared count.
+      - key: TRUST_CF_CONNECTING_IP
+        value: "1"
+      - key: TRUSTED_PROXY_HOPS # unused while TRUST_CF_CONNECTING_IP=1; hop 1 is an infrastructure address (M9 checkpoint A)
         value: "1"
       - key: DEMO_ARCHITECTURE
         value: router

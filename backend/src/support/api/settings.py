@@ -45,6 +45,9 @@ class ApiSettings:
     # PROXY_DIAGNOSTIC=1: log the proxy headers' shape per new session, hashed (M9; D23).
     # Off by default; on only for one short checking window.
     proxy_diagnostic: bool = False
+    # TRUST_CF_CONNECTING_IP=1: the caps count Cloudflare's CF-Connecting-IP (D24). Only
+    # where Cloudflare is always in front (render.yaml); anywhere else a visitor could set it.
+    trust_cf_connecting_ip: bool = False
 
 
 def load_api_settings(env_file: Path = ENV_FILE) -> ApiSettings:
@@ -70,6 +73,9 @@ def load_api_settings(env_file: Path = ENV_FILE) -> ApiSettings:
     hops = os.environ.get("TRUSTED_PROXY_HOPS") or "0"
     if not hops.isdigit():
         raise ConfigError("TRUSTED_PROXY_HOPS must be a whole number, 0 or more")
+    trust_cf = os.environ.get("TRUST_CF_CONNECTING_IP") or "0"
+    if trust_cf not in ("0", "1"):
+        raise ConfigError("TRUST_CF_CONNECTING_IP must be 0 or 1")
     return ApiSettings(
         database_url=url,
         frontend_origin=os.environ.get("FRONTEND_ORIGIN") or DEFAULT_ORIGIN,
@@ -80,4 +86,5 @@ def load_api_settings(env_file: Path = ENV_FILE) -> ApiSettings:
         reseed_on_startup=os.environ.get("DEMO_RESEED") == "1",
         trusted_proxy_hops=int(hops),
         proxy_diagnostic=os.environ.get("PROXY_DIAGNOSTIC") == "1",
+        trust_cf_connecting_ip=trust_cf == "1",
     )

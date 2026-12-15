@@ -9,6 +9,7 @@ shows which position is the visitor without the log ever holding one.
 
 from starlette.datastructures import Headers
 
+from support.api.address import Source
 from support.api.quota import hash_ip
 
 PREFIX_LENGTH = 8
@@ -22,8 +23,11 @@ def _yes(value: str | None) -> str:
     return "no" if value is None else "yes"
 
 
-def proxy_diagnostic_line(headers: Headers, peer: str, key: str, *, chosen_hash: str) -> str:
-    """`chosen_hash` is the hash the caps used, so the line shows which address that was."""
+def proxy_diagnostic_line(
+    headers: Headers, peer: str, key: str, *, chosen_hash: str, source: Source
+) -> str:
+    """`chosen_hash` is the hash the caps used and `source` where its address came from
+    (D24), so the line shows which address that was."""
     xff = headers.getlist("x-forwarded-for")
     # The caps read the first X-Forwarded-For header (client_address), so its entries are
     # the ones shown; a second header would show up in the count.
@@ -41,6 +45,7 @@ def proxy_diagnostic_line(headers: Headers, peer: str, key: str, *, chosen_hash:
             f"x_real_ip={_yes(headers.get('x-real-ip'))}",
             f"forwarded={_yes(headers.get('forwarded'))}",
             f"peer={prefix(peer, key) if peer else '-'}",
+            f"source={source}",
             f"chosen={chosen_hash[:PREFIX_LENGTH]}",
         ]
     )
