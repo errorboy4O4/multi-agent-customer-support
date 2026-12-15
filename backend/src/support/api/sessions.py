@@ -11,6 +11,7 @@ import psycopg
 from support.api.quota import CAP_LOCK, SESSION_CAPS, CapReached, check_session_caps
 from support.api.settings import Caps
 from support.db.conversations import Architecture, create_conversation
+from support.db.transactions import use_read_committed
 from support.tools.context import SessionError, create_session
 
 
@@ -30,6 +31,9 @@ def start_session(
     and LookupError if there's no such customer.
     """
     with conn.transaction():
+        # First, so the count after the lock wait sees a session committed during it,
+        # whatever the connection's default isolation (D25 final review; M3's rule).
+        use_read_committed(conn)
         conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CAP_LOCK, SESSION_CAPS))
         reached = check_session_caps(conn, ip_hash=ip_hash, caps=caps)
         if reached is not None:

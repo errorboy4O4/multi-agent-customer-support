@@ -9,17 +9,24 @@ from typing import Any
 import psycopg
 import pytest
 from api_helpers import chat_client, settings_for, start
-from concurrency import run_in_thread
+from concurrency import (
+    STRICTER_DEFAULTS,
+    run_in_thread,
+    set_default_isolation,
+    wait_until_blocked,
+)
 from fakes import ScriptedChatModel
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 
 from support.api.address import UNIDENTIFIED
 from support.api.app import create_app
-from support.api.quota import hash_ip
+from support.api.quota import CAP_LOCK, SESSION_CAPS, CapReached, hash_ip
+from support.api.sessions import start_session
 from support.api.settings import Caps
 from support.db.conversations import create_conversation
 from support.db.messages import MessageRow, append_message
+from support.seed.build import STORE_NOW
 
 
 def test_hash_ip_is_keyed() -> None:
@@ -451,11 +458,16 @@ def test_cap_lock_is_released_before_the_model_answers(fresh_db: str) -> None:
         a = run_in_thread(_chat(api_a, start(api_a)))
         assert held.entered.wait(10)
         b = run_in_thread(_chat(api_b, start(api_b)))
+        b_in_time: int | None = None
         try:
-            assert b.result(timeout=5) == 200
+            b_in_time = b.result(timeout=5)
+        except TimeoutError:  # B is stuck behind A: let both finish, then fail
+            pass
         finally:
             held.gate.set()
-        assert a.result(timeout=10) == 200
+        assert a.result(timeout=30) == 200
+        b.result(timeout=30)  # both requests end before the test clients close
+    assert b_in_time == 200, "visitor B's message waited for visitor A's model call"
 
 
 @pytest.mark.db
@@ -494,3 +506,30 @@ def test_no_cap_lock_is_left_held(
         status = _chat(api, start(api))()
     assert status == (429 if case == "over-a-cap" else 200)
     assert held_at_end == [0]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("default", STRICTER_DEFAULTS)
+def test_session_cap_sees_a_session_committed_while_it_waited(
+    db: psycopg.Connection, db2: psycopg.Connection, default: str
+) -> None:
+    # D25 final review, Important 1. B waits on the session-cap lock while A inserts a
+    # session and commits. Under REPEATABLE READ, B's snapshot would be taken by its
+    # first statement, before the wait, and miss A's row; start_session sets READ
+    # COMMITTED first, as the money rules do (M3).
+    set_default_isolation(db2, default)
+    ip_hash = hash_ip("203.0.113.7", f"iso-{uuid.uuid4().hex}")
+    caps = Caps(sessions_per_ip=1, sessions_total=WIDE)
+
+    def second() -> str:
+        return start_session(
+            db2, 1, architecture="router", ip_hash=ip_hash, now=STORE_NOW, caps=caps
+        )
+
+    with db.transaction():
+        db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CAP_LOCK, SESSION_CAPS))
+        waiting = run_in_thread(second)
+        wait_until_blocked(db, db2.info.backend_pid)
+        create_conversation(db, 1, architecture="router", ip_hash=ip_hash)
+    with pytest.raises(CapReached):
+        waiting.result(timeout=5)
