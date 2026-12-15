@@ -52,3 +52,18 @@ D24 (`docs/decisions.md`) and the plan `docs/superpowers/plans/2026-12-15-m10-vi
 - one diagnostic window of 15 minutes or less after deploy measures both open points above.
 
 Hashed addresses logged before that deploy are proxy hops and are not rewritten.
+
+## 6. After the fix (D24), 15 Dec 2026
+
+D24 went live at 46aca90 with `TRUST_CF_CONNECTING_IP=1`. A second diagnostic window ran from 22:53 IST (T0, the deploy going live) until the variable was deleted at about 22:58 IST. Claude sent two requests with a forged `X-Forwarded-For: 192.0.2.1` (prefix 1c520206), one over IPv4 and one over IPv6; the owner started one browser session. The owner noted the laptop's addresses at the time and hashed them afterwards: native IPv4 9284f3dc, NAT64 exit f1a241f3.
+
+| Request | `xff` (left to right) | `cf` | `peer` | `source` | `chosen` |
+|---|---|---|---|---|---|
+| `curl -4`, forged, 22:54:46 IST | 1c520206, 9284f3dc, 8be0bcaa, d95dc9eb | 9284f3dc | 1c520206 | cf | 9284f3dc |
+| `curl -6`, forged, 22:54:47 IST | 1c520206, f1a241f3, 8be0bcaa, d95dc9eb | f1a241f3 | 1c520206 | cf | f1a241f3 |
+| Browser, 22:55:17 IST | f1a241f3, a7398cfc, 8ac436b7 | f1a241f3 | f1a241f3 | cf | f1a241f3 |
+
+- **Passed.** Each request was counted by the sender's own address: the IPv4 request by the native IPv4, the IPv6 request and the browser by the NAT64 exit. The forged entry landed at the front of `xff`, with Cloudflare's entry after it, and was never counted.
+- **`peer` was the forged address** on both forged requests, which is why D24 never falls back to it.
+- **The API is IPv4-only.** Its host has IPv4 records only; the IPv6 answers on the owner's network were made up by the resolver (`64:ff9b::/96`, NAT64). So a visitor on IPv6 arrives as their network's NAT64 IPv4 exit, and D24's /64 grouping is unused on Render today. This may explain section 4's mismatch: api64.ipify.org gives an IPv6 address when it can, and the API never sees one. The exit address also changes over time: the 2:56 PM laptop `cf`, 41a201e5, matches neither address noted at 22:54.
+- **The old key was shared infrastructure.** The last `xff` entries, d95dc9eb and 8ac436b7, are the same values as in section 2's lines, logged eight hours earlier; d95dc9eb was then the phone's.
