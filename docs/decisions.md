@@ -521,6 +521,13 @@ Options considered:
 - No new vendor, package or account. Rate limiting stays for the next milestone.
 - Options considered: the table in the M9 plan's Decisions section.
 
+## D24. The per-IP caps count the visitor's address from CF-Connecting-IP (decided 15 Dec 2026, M10 Task 1)
+
+- **Why:** M9's checkpoint A showed that `TRUSTED_PROXY_HOPS=1` hashes an infrastructure hop, not the visitor, so the per-IP caps since M7 counted a proxy address. Cloudflare sets `CF-Connecting-IP` and refuses a request whose client sent one (403, measured 15 Dec 2026).
+- **Decision:** with `TRUST_CF_CONNECTING_IP=1` (set only in `render.yaml`), the address to hash is that header's single value. IPv6 is grouped by its /64 and IPv4-mapped IPv6 becomes IPv4. Missing, repeated or invalid means one shared "unidentified" count with a warning: fail closed, never X-Forwarded-For or the peer (uvicorn sets the peer from the leftmost X-Forwarded-For entry, which the visitor chooses). Off by default; with it off, nothing changes.
+- **Proof:** one post-deploy diagnostic window of 15 minutes or less, with IPv4 and IPv6 hash checks at the time and one forged X-Forwarded-For request per family.
+- **Options considered:** keep `client_address()` as the fallback (rejected: it counts proxy hops and can return the visitor-chosen peer); `TRUSTED_PROXY_HOPS=3` (rejected: it silently breaks if Render's hop count changes); reject requests without the header (rejected: the demo would stop working if Cloudflare changed).
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.
