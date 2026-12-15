@@ -511,6 +511,16 @@ Options considered:
 
 ---
 
+## D23. Observability: measure with the existing stack, report first (decided 15 Dec 2026, M9 plan)
+
+- A read-only report over the existing log tables and a proxy-chain diagnostic come first, as a hard checkpoint; then one `log.requests` table and a staff-only metrics page. Two weeks at most.
+- Every percentile shows its sample count; under 30 samples it is labelled weak evidence.
+- The request log goes through a bounded queue to one writer thread with at most one database connection; a full queue drops the row, so it can never slow or fail a request. Health checks, OPTIONS and unmatched paths are not recorded. Routes pass the cap that fired and the chat outcome explicitly. Rows are kept 30 days.
+- The proxy diagnostic is off by default, on for one short window, and logs only counts, presence flags and keyed-hash prefixes, never an address.
+- Cost is estimated per provider and model from a dated, sourced price file, or shown as tokens only. The demo's real spend is ₹0.
+- No new vendor, package or account. Rate limiting stays for the next milestone.
+- Options considered: the table in the M9 plan's Decisions section.
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.
