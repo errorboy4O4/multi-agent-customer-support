@@ -528,6 +528,20 @@ Options considered:
 - **Proof:** one post-deploy diagnostic window of 15 minutes or less, with IPv4 and IPv6 hash checks at the time and one forged X-Forwarded-For request per family.
 - **Options considered:** keep `client_address()` as the fallback (rejected: it counts proxy hops and can return the visitor-chosen peer); `TRUSTED_PROXY_HOPS=3` (rejected: it silently breaks if Render's hop count changes); reject requests without the header (rejected: the demo would stop working if Cloudflare changed).
 
+## D25. The caps' check and insert run under one lock (decided 15 Dec 2026, M10 task group 2)
+
+- **Why:** each cap was a count followed by a separate insert, so simultaneous requests could all pass the count. That's possible for the per-IP and total caps on messages and sessions. The per-session message cap was already safe under the conversation's turn lock.
+- **Decision:**
+  - **Sessions:** the check runs inside `start_session`'s transaction after `pg_advisory_xact_lock(7, 1)`, and the commit releases the lock.
+  - **Messages:** the chat route takes `pg_advisory_lock(7, 0)` before the check. `run_turn` calls back as soon as the customer's message is saved, and the route releases the lock there, or in `finally` if the turn never saved it.
+  - **No timeout:** the lock waits without one. It is held for a few statements, and a request that dies closes its connection, which releases the lock.
+- **Options considered:**
+  - holding the lock for the whole turn (rejected: every visitor would wait behind every model call);
+  - a counter table with row locks (rejected: a new table for a demo);
+  - a serializable transaction (rejected: `run_turn` needs an autocommit connection);
+  - a lock timeout with a 503 (rejected: a new API response and regenerated client types, outside the atomicity scope);
+  - keeping the documented race (rejected by the owner).
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.
