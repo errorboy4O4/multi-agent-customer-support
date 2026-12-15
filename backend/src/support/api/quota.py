@@ -56,6 +56,17 @@ def hash_ip(address: str, key: str) -> str:
     return hmac.new(key.encode(), address.encode(), hashlib.sha256).hexdigest()
 
 
+def lock_message_caps(conn: psycopg.Connection) -> None:
+    """Wait for the message caps' lock (D25). Session-level: the connection is autocommit,
+    so a transaction lock would end with this statement. Released by unlock_message_caps
+    on the same connection, or when the connection closes."""
+    conn.execute("SELECT pg_advisory_lock(%s, %s)", (CAP_LOCK, MESSAGE_CAPS))
+
+
+def unlock_message_caps(conn: psycopg.Connection) -> None:
+    conn.execute("SELECT pg_advisory_unlock(%s, %s)", (CAP_LOCK, MESSAGE_CAPS))
+
+
 def check_caps(
     conn: psycopg.Connection, *, conversation_id: int, ip_hash: str, caps: Caps
 ) -> Cap | None:

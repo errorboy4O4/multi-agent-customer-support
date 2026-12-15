@@ -369,3 +369,128 @@ def test_session_refused_by_a_cap_leaves_no_rows(db: psycopg.Connection, fresh_d
         assert _new_session(api) == 429
         assert _conversations(db) == conversations
         assert db.execute("SELECT count(*) FROM store.sessions").fetchone() == sessions
+
+
+def _user_rows_for(db: psycopg.Connection, key: str) -> int:
+    row = db.execute(
+        "SELECT count(*) FROM log.messages m JOIN log.conversations c"
+        " ON c.id = m.conversation_id WHERE m.role = 'user' AND c.ip_hash = %s",
+        (hash_ip("testclient", key),),
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def _chat(api: TestClient, headers: dict[str, str]) -> Callable[[], int]:
+    def send() -> int:
+        response = api.post("/api/chat", headers=headers, json={"text": "Hello"})
+        return response.status_code
+
+    return send
+
+
+def _two_messages_at_once(api: TestClient) -> list[int]:
+    a, b = start(api), start(api)  # one after the other: only the messages race
+    futures = [run_in_thread(_chat(api, a)), run_in_thread(_chat(api, b))]
+    return sorted(f.result(timeout=30) for f in futures)
+
+
+def _replies(turns: int) -> list[Any]:
+    return [AIMessage("orders"), AIMessage("Hi.")] * turns
+
+
+@pytest.mark.db
+def test_simultaneous_messages_cannot_pass_the_per_ip_cap(
+    db: psycopg.Connection, fresh_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hold_after_check(monkeypatch, "check_caps")
+    key = f"race-{uuid.uuid4().hex}"
+    caps = Caps(per_session=WIDE, per_ip=1, total=WIDE, sessions_per_ip=WIDE, sessions_total=WIDE)
+    with _api(fresh_db, ScriptedChatModel(replies=_replies(2)), caps, key) as api:
+        assert _two_messages_at_once(api) == [200, 429]
+    assert _user_rows_for(db, key) == 1
+
+
+@pytest.mark.db
+def test_simultaneous_messages_cannot_pass_the_total_cap(
+    db: psycopg.Connection, fresh_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hold_after_check(monkeypatch, "check_caps")
+    before = _live_total(db)
+    caps = Caps(
+        per_session=WIDE, per_ip=WIDE, total=before + 1, sessions_per_ip=WIDE, sessions_total=WIDE
+    )
+    with _api(fresh_db, ScriptedChatModel(replies=_replies(2)), caps) as api:
+        assert _two_messages_at_once(api) == [200, 429]
+    assert _live_total(db) == before + 1
+
+
+class _HeldModel(ScriptedChatModel):
+    """Every call waits until the test opens the gate; `entered` says one is waiting."""
+
+    gate: Any
+    entered: Any
+
+    def _generate(self, *args: Any, **kwargs: Any) -> Any:
+        self.entered.set()
+        assert self.gate.wait(10), "the test never opened the gate"
+        return super()._generate(*args, **kwargs)
+
+
+@pytest.mark.db
+def test_cap_lock_is_released_before_the_model_answers(fresh_db: str) -> None:
+    # Visitor A's turn waits in the model; visitor B's message must not wait behind it.
+    caps = Caps(
+        per_session=WIDE, per_ip=WIDE, total=WIDE, sessions_per_ip=WIDE, sessions_total=WIDE
+    )
+    held = _HeldModel(replies=_replies(1), gate=threading.Event(), entered=threading.Event())
+    with (
+        _api(fresh_db, held, caps) as api_a,
+        _api(fresh_db, ScriptedChatModel(replies=_replies(1)), caps) as api_b,
+    ):
+        a = run_in_thread(_chat(api_a, start(api_a)))
+        assert held.entered.wait(10)
+        b = run_in_thread(_chat(api_b, start(api_b)))
+        try:
+            assert b.result(timeout=5) == 200
+        finally:
+            held.gate.set()
+        assert a.result(timeout=10) == 200
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("case", ["normal", "over-a-cap", "turn-raises"])
+def test_no_cap_lock_is_left_held(
+    fresh_db: str, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    # Read on the request's own connection just before the turn lock is released, the
+    # last thing the route does: the cap lock must already be gone (Review Focus 1, 3, 6).
+    from support.api import customer
+
+    held_at_end: list[int] = []
+    unlock_turn = customer._unlock  # pyright: ignore[reportPrivateUsage]
+
+    def checked_unlock(conn: psycopg.Connection, conversation_id: int) -> None:
+        row = conn.execute(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 7"
+            " AND objsubid = 2 AND pid = pg_backend_pid()"
+        ).fetchone()
+        assert row is not None
+        held_at_end.append(int(row[0]))
+        unlock_turn(conn, conversation_id)
+
+    monkeypatch.setattr(customer, "_unlock", checked_unlock)
+    if case == "turn-raises":
+
+        def fail(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("before the message is saved")
+
+        monkeypatch.setattr(customer, "run_turn", fail)
+    per_session = 0 if case == "over-a-cap" else WIDE
+    caps = Caps(
+        per_session=per_session, per_ip=WIDE, total=WIDE, sessions_per_ip=WIDE, sessions_total=WIDE
+    )
+    with _api(fresh_db, ScriptedChatModel(replies=_replies(1)), caps) as api:
+        status = _chat(api, start(api))()
+    assert status == (429 if case == "over-a-cap" else 200)
+    assert held_at_end == [0]

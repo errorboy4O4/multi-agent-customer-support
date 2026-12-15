@@ -334,3 +334,32 @@ def test_every_model_call_is_logged(db: psycopg.Connection, db2: psycopg.Connect
         (conversation,),
     ).fetchall()
     assert [e[0] for e in errors] == [None, None, "rate_limit", None, None]
+
+
+def test_on_saved_runs_once_after_the_message_is_saved_and_before_the_model(
+    db: psycopg.Connection,
+) -> None:
+    # The chat route releases the cap lock here (D25): the customer's row must already
+    # count, and no model may have run yet, or every visitor would wait on the model.
+    conversation = create_conversation(db, CUSTOMER, architecture="router")
+    client, model = _client([AIMessage("orders"), AIMessage("Hi.")])
+    seen: list[tuple[int, int]] = []
+
+    def on_saved() -> None:
+        row = db.execute(
+            "SELECT count(*) FROM log.messages WHERE conversation_id = %s AND role = 'user'",
+            (conversation,),
+        ).fetchone()
+        assert row is not None
+        seen.append((int(row[0]), len(model.calls)))
+
+    run_turn(
+        db,
+        client,
+        conversation_id=conversation,
+        customer_id=CUSTOMER,
+        text="Where is my order?",
+        now=STORE_NOW,
+        on_saved=on_saved,
+    )
+    assert seen == [(1, 0)]

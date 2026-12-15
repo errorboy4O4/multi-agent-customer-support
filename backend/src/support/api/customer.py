@@ -25,7 +25,13 @@ from support.api.models import (
     SessionRequest,
     SessionResponse,
 )
-from support.api.quota import CapReached, check_caps, hash_ip
+from support.api.quota import (
+    CapReached,
+    check_caps,
+    hash_ip,
+    lock_message_caps,
+    unlock_message_caps,
+)
 from support.api.sessions import start_session
 from support.db.messages import load_messages
 from support.obs.diagnostic import proxy_diagnostic_line
@@ -149,7 +155,21 @@ def chat(
     customer_id, conversation_id = session
     if not _try_lock(conn, conversation_id):
         raise HTTPException(409, STILL_ANSWERING)
+    # The caps' check and the customer's saved message happen under one lock, so
+    # simultaneous messages can't all pass a per-IP or total cap (D25). run_turn calls
+    # release() once the message is saved, before the model runs; finally covers a 429 or
+    # an error before that. The flag makes it one unlock, on this request's connection.
+    held = False
+
+    def release() -> None:
+        nonlocal held
+        if held:
+            held = False
+            unlock_message_caps(conn)
+
     try:
+        lock_message_caps(conn)
+        held = True
         if _over_a_cap(conn, conversation_id, settings):
             raise HTTPException(429, LIMIT_REACHED)
         reply: str
@@ -162,6 +182,7 @@ def chat(
                 customer_id=customer_id,
                 text=body.text,
                 now=STORE_NOW,
+                on_saved=release,
             )
             reply, outcome = result.reply, result.outcome
         except Exception as exc:
@@ -173,6 +194,7 @@ def chat(
             reply, outcome = FIXED_REPLIES["provider_error"], "provider_error"
         handoff = open_handoff(conn, conversation_id)
     finally:
+        release()
         _unlock(conn, conversation_id)
     return ChatResponse(
         reply=reply, outcome=outcome, handoff_id=handoff, closed=handoff is not None
