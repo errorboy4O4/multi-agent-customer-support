@@ -1,0 +1,27 @@
+# Published prices for the cost estimate (M9 plan, Task 2; D23). USD per 1M tokens.
+# Every entry names its source page and the date it was checked. Change one only by
+# fetching the page again, and update the date. The demo itself runs on free tiers:
+# its actual spend is ₹0. These estimate what the same traffic would cost on paid tiers.
+
+# Output includes thinking tokens on the page and in the logged count (langchain-google-genai
+# adds thoughts_token_count). Cached input is billed at $0.03 but isn't logged, so pricing
+# all input at full price can only overstate: the estimate is an upper bound (owner, 15 Dec 2026).
+[[price]]
+provider = "gemini"
+model = "gemini-3.5-flash-lite"
+input_usd_per_million = 0.30
+output_usd_per_million = 2.50
+upper_bound = true
+note = "At most: cached input isn't logged and is billed lower."
+source = "https://aistudio.google.com/docs/pricing"
+checked_on = 2026-12-15
+
+# Listed at $0.33 input, $0.17 cached input, $0.71 output. Groq's model page, billing FAQ
+# and API reference don't say whether completion_tokens includes the reasoning tokens it
+# bills, so a full-price estimate could understate: tokens only (owner, 15 Dec 2026).
+[[unpriced]]
+provider = "groq"
+model = "openai/gpt-oss-120b"
+reason = "Groq doesn't document whether logged output tokens include billed reasoning tokens."
+source = "https://console.groq.com/docs/model/openai/gpt-oss-120b"
+checked_on = 2026-12-15
