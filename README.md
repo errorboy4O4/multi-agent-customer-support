@@ -7,8 +7,13 @@ It was built to answer one interview question with data instead of opinion: *is 
 **Live demo:** https://multi-agent-customer-support-sigma.vercel.app
 
 - The API is on Render's free plan, which sleeps after 15 minutes idle. The first visit after that took **36–41 s** to show the customer list (six stopwatch timings on 14 Dec 2026, each after at least 20 minutes idle: three on the deployed build and three while a build change, since reverted, was live; both sets fall in that range). The page shows a "waking up" screen and keeps retrying for up to 2 minutes.
-- Pick a customer ("continue as"), then ask about an order, ask for a refund, or ask for a person. Open `/staff` to approve the refund or read the handoff inbox.
+- Pick a customer ("continue as"), then ask about an order, ask for a refund, or ask for a person.
+- `/staff`, where refunds are approved and handoffs read, is staff-only: it needs a Google account on the staff list ([D22](docs/decisions.md#d22-staff-sign-in-google-id-token-an-email-allowlist-and-our-own-staff-session-decided-14-dec-2026-m8-plan)). The GIF below shows that side.
 - All data is made up, and the store is reseeded every time the server starts. Don't type real personal details: messages are stored.
+
+![A refund requested in the chat, then a staff member signs in with Google on /staff, approves it, and the table shows who decided](docs/media/staff-approval.gif)
+
+*Screenshots of the local app, 19 s. The staff member's email is blurred; Google's own sign-in window isn't shown.*
 
 ## How it works
 
@@ -49,7 +54,7 @@ flowchart TB
 ```mermaid
 flowchart TB
     refunds["refunds agent"] -->|request_refund| pending["refund request, pending"]
-    staff["staff, on /staff"] -->|Approve| pay["approve and pay out: plain code, no LLM"]
+    staff["staff, signed in with Google, on /staff"] -->|Approve| pay["approve and pay out: plain code, no LLM"]
     pending --> pay
     pay --> payout["payout row, one per request"]
 ```
@@ -171,6 +176,7 @@ The full log, with every option considered, is [docs/decisions.md](docs/decision
 | [D10](docs/decisions.md#d10-database-schema-option-a-two-schemas-the-database-also-enforces-the-money-rules-decided-25-nov-2026) Database | Two schemas (store reseeded, log kept); the database enforces one claim per item and one payout per request | Rules in code only: check-then-insert can create two refunds under simultaneous calls |
 | [D13](docs/decisions.md#d13-deployment-option-a-render-free-tier-with-a-reseed-on-every-startup-decided-26-nov-2026) Deployment | Render free tier, reseeded on every start, quota caps | A keep-warm ping (uses nearly all free hours, and the store never reseeds); a host that needs a card |
 | [D19](docs/decisions.md#d19-eval-model-gemini-35-flash-lite-on-the-free-tier-for-all-6-scored-runs-decided-8-dec-2026-m5-plan-task-8) Eval model | Gemini 3.5 Flash-Lite, free tier, for all 6 runs | Groq gpt-oss (about 10.5 days of its daily token limit, never measured on the harness); Claude Haiku with up to $5 of credit (a new provider and a paid cap; kept as a later option) |
+| [D22](docs/decisions.md#d22-staff-sign-in-google-id-token-an-email-allowlist-and-our-own-staff-session-decided-14-dec-2026-m8-plan) Staff access | The backend verifies Google's ID token, checks an email allowlist, and issues its own 8-hour staff token; each decision records who made it | Verifying Google's token on every request (it lasts an hour and can't be revoked); a managed auth service (a new vendor); the code flow with cookies (a client secret, and cross-site cookies between Vercel and Render) |
 
 ## Known limitations
 
@@ -179,10 +185,13 @@ The full log, with every option considered, is [docs/decisions.md](docs/decision
 - "COD disabled after 2+ RTOs" from the store policy isn't implemented.
 - Photos of damaged items aren't checked: a damaged-item report goes to a person.
 - COD refunds are store credit only. A request for a bank or UPI transfer goes to a person ([D15](docs/decisions.md)).
-- No real login: you pick a seeded customer ("continue as").
+- No customer login: you pick a seeded customer ("continue as"). Only staff sign in.
 
 **Security and money:**
-- **`/staff` is unauthenticated.** Anyone can approve or reject a refund, from the page, with curl, or from a script on another site: CORS stops another site reading the answer, not sending the request. The data is fake and the store reseeds on every start.
+- **Staff sign-in has three limits.**
+  - The staff list is the `STAFF_EMAILS` setting on Render, so changing it needs a redeploy. Removing an email signs that person out on their next request.
+  - The staff token is kept in the tab's sessionStorage, and the site sends no Content-Security-Policy yet. A script injected into the page could read the token; the page never renders HTML from the API, and the token expires after 8 hours.
+  - The Google sign-in app stays in Google's Testing mode, so only accounts added as test users (up to 100) can sign in at all.
 - The database enforces one claim per item and one payout per request. A refund's amount and method are checked in code by the policy module, not by the database.
 
 **The demo's caps:**
@@ -214,6 +223,7 @@ From `backend/uv.lock`, `backend/.python-version`, `frontend/package-lock.json`,
 | uvicorn | 0.56.0 |
 | psycopg | 3.3.9 |
 | pydantic | 2.14.4 |
+| PyJWT | 2.15.1 |
 | React | 19.3.1 |
 | React Router | 7.18.7 |
 | Vite | 8.4.2 |
@@ -232,7 +242,8 @@ From `backend/uv.lock`, `backend/.python-version`, `frontend/package-lock.json`,
   - `request_refund` called directly with an ineligible order, the wrong customer or a duplicate creates no approval request;
   - two simultaneous refund requests make one row, and two simultaneous approvals make one payout;
   - another customer's order is a generic not-found;
-  - the reset restores the identical seed, ID sequences included.
+  - the reset restores the identical seed, ID sequences included;
+  - every `/api/staff/*` route except login refuses a request without a staff token. The test reads the routes from the OpenAPI contract, so a new staff route is covered without editing it.
 - **Graph tests** use a scripted fake model: routing, the step limit, and each agent's tool list.
 - **The 50-conversation eval** runs by hand, locally ([`evals/suite/`](evals/suite/)). Its results files are committed in [`evals/results/suite/`](evals/results/suite/).
 
@@ -244,7 +255,10 @@ You need Docker, [uv](https://docs.astral.sh/uv/) and Node 24, and a free Gemini
    ```sh
    docker compose up -d
    ```
-2. Copy `.env.example` to `.env` at the repo root and fill in `GOOGLE_API_KEY` and `IP_HASH_KEY` (the file says how to make one). `.env` is git-ignored.
+2. Copy `.env.example` to `.env` at the repo root and fill in `GOOGLE_API_KEY`, `IP_HASH_KEY` (the file says how to make one), `GOOGLE_CLIENT_ID` and `STAFF_EMAILS`. `.env` is git-ignored.
+   - `GOOGLE_CLIENT_ID` is a free OAuth client from Google Cloud Console (type Web application, JavaScript origin `http://localhost:5173`, no secret). Put the same ID in `frontend/.env.local` as `VITE_GOOGLE_CLIENT_ID`.
+   - `STAFF_EMAILS` lists the Google accounts that may use `/staff`, separated by commas.
+   - Open the app at `http://localhost:5173`, not `127.0.0.1`: Google and the API only accept that origin.
 3. Set up the database and start the API, from `backend/`:
    ```sh
    uv sync
@@ -271,10 +285,11 @@ backend/src/support/
   tools/    the six tools and their schemas
   policy.py eligibility and refund amounts (the store's rules, in code)
   approvals.py  approve, reject and pay out (no LLM)
+  auth/     Google ID-token checks, the staff allowlist and staff sessions
   llm/      the provider wrapper and its call log
   db/       migrations, the reset, the log tables
   seed/     the fixed seed: 50 customers, 201 orders
-  api/      FastAPI: sessions, chat, staff, quota caps
+  api/      FastAPI: sessions, chat, staff sign-in, staff, quota caps
 frontend/   React + Vite + TypeScript: wake screen, picker, chat, /staff
 evals/      the 50 tests, the grader, the runner, the report, the results
 docs/       the spec, the decisions log, the milestones and plans
