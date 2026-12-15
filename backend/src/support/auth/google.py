@@ -37,19 +37,33 @@ class GoogleIdentity:
 
 
 def google_keys() -> KeyLookup:
-    """Google's keys, fetched on first use and cached by PyJWT. A network failure is
-    KeysUnavailable; a key ID Google doesn't publish is a bad token."""
-    client = jwt.PyJWKClient(GOOGLE_CERTS_URL, cache_keys=True, timeout=5)
+    """Google's keys, fetched on first use; PyJWT caches the key set for 5 minutes.
+
+    Three steps, so each failure has one meaning (M8 final review):
+    1. Read the token's key ID. A token that can't be read is a bad token.
+    2. Get Google's key set. Anything that stops that (no connection, an error page,
+       a cut-off or non-JSON body, an empty set) means sign-in can't be checked
+       right now: KeysUnavailable, the 503. PyJWT wraps only some of these, so
+       every exception is caught here.
+    3. Find the key ID in the set. A key ID Google doesn't publish is a bad token.
+    """
+    client = jwt.PyJWKClient(GOOGLE_CERTS_URL, timeout=5)
 
     def lookup(token: str) -> Any:
         try:
-            return client.get_signing_key_from_jwt(token).key
-        except jwt.PyJWKClientConnectionError:
-            raise KeysUnavailable("Google's keys couldn't be fetched") from None
-        except jwt.PyJWKClientError:
-            raise TokenError("the token's key isn't one of Google's") from None
+            kid = jwt.get_unverified_header(token).get("kid")
         except jwt.PyJWTError:
             raise TokenError("not a valid token") from None
+        if not isinstance(kid, str):
+            raise TokenError("the token names no key")
+        try:
+            signing_keys = client.get_signing_keys()
+        except Exception:  # noqa: BLE001 (see step 2 above)
+            raise KeysUnavailable("Google's keys couldn't be fetched") from None
+        key = client.match_kid(signing_keys, kid)
+        if key is None:
+            raise TokenError("the token's key isn't one of Google's")
+        return key.key
 
     return lookup
 

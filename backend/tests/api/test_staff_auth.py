@@ -8,12 +8,12 @@ import pytest
 from api_helpers import STAFF_EMAIL, chat_client, settings_for, staff_login, start
 from fakes import ScriptedChatModel
 from fastapi.testclient import TestClient
-from google_keys import FakeGoogleKeys
+from google_keys import FakeCertsEndpoint, FakeGoogleKeys
 
 from support.api.app import create_app
 from support.api.deps import STAFF_SIGNED_OUT
 from support.api.staff_auth import GOOGLE_UNAVAILABLE, NOT_A_GOOGLE_TOKEN, NOT_STAFF
-from support.auth.google import KeysUnavailable
+from support.auth.google import KeysUnavailable, google_keys
 
 
 def sessions(db: psycopg.Connection) -> list[tuple[str, str]]:
@@ -83,6 +83,22 @@ def test_login_when_google_keys_are_unreachable_is_503(
 
     app = create_app(
         settings_for(fresh_db), chat_client(ScriptedChatModel(replies=[])), google_keys=unreachable
+    )
+    with TestClient(app) as client:
+        response = login(client, google.token(STAFF_EMAIL))
+    assert (response.status_code, response.json()["detail"]) == (503, GOOGLE_UNAVAILABLE)
+
+
+def test_login_when_google_serves_an_unusable_key_set_is_503(
+    fresh_db: str, google: FakeGoogleKeys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The real key lookup, with only its HTTP fetch replaced: a captive-portal page.
+    certs = FakeCertsEndpoint(monkeypatch)
+    certs.body = b"<html>Sign in to this Wi-Fi network</html>"
+    app = create_app(
+        settings_for(fresh_db),
+        chat_client(ScriptedChatModel(replies=[])),
+        google_keys=google_keys(),
     )
     with TestClient(app) as client:
         response = login(client, google.token(STAFF_EMAIL))
