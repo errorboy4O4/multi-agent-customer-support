@@ -1,11 +1,15 @@
 """IP hashing and the quota caps (M6 plan, decisions 7 and 8; D13)."""
 
 import logging
+import threading
 import uuid
+from collections.abc import Callable
+from typing import Any
 
 import psycopg
 import pytest
 from api_helpers import chat_client, settings_for, start
+from concurrency import run_in_thread
 from fakes import ScriptedChatModel
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
@@ -290,3 +294,78 @@ def test_with_cf_trusted_a_missing_header_is_the_shared_unidentified_count(
     ]
     assert len(warnings) == 1
     assert "192.0.2.1" not in caplog.text and "testclient" not in caplog.text
+
+
+# D25: simultaneous requests can't pass a cap. A barrier after the check holds the first
+# request there until the second has checked too: without the lock both pass the check
+# before either inserts; with it, the second waits on the lock and never reaches the
+# barrier, which then times out and lets the first go on.
+
+RACE_BARRIER_S = 1.0
+
+
+def _hold_after_check(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    from support.api import customer, quota, sessions
+
+    original = getattr(quota, name)
+    barrier = threading.Barrier(2, timeout=RACE_BARRIER_S)
+
+    def held(*args: Any, **kwargs: Any) -> Any:
+        result = original(*args, **kwargs)
+        try:
+            barrier.wait()
+        except threading.BrokenBarrierError:
+            pass
+        return result
+
+    for module in (customer, sessions):  # wherever the route's code imports it from
+        monkeypatch.setattr(module, name, held, raising=False)
+
+
+def _two_at_once(api: TestClient, send: Callable[[], int]) -> list[int]:
+    futures = [run_in_thread(send) for _ in range(2)]
+    return sorted(f.result(timeout=30) for f in futures)
+
+
+def _sessions_for(db: psycopg.Connection, key: str) -> int:
+    row = db.execute(
+        "SELECT count(*) FROM log.conversations WHERE ip_hash = %s",
+        (hash_ip("testclient", key),),
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+@pytest.mark.db
+def test_simultaneous_sessions_cannot_pass_the_per_ip_cap(
+    db: psycopg.Connection, fresh_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hold_after_check(monkeypatch, "check_session_caps")
+    key = f"race-{uuid.uuid4().hex}"
+    caps = Caps(sessions_per_ip=1, sessions_total=WIDE)
+    with _api(fresh_db, ScriptedChatModel(replies=[]), caps, key) as api:
+        assert _two_at_once(api, lambda: _new_session(api)) == [200, 429]
+    assert _sessions_for(db, key) == 1
+
+
+@pytest.mark.db
+def test_simultaneous_sessions_cannot_pass_the_total_cap(
+    db: psycopg.Connection, fresh_db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hold_after_check(monkeypatch, "check_session_caps")
+    before = _live_sessions(db)
+    caps = Caps(sessions_per_ip=WIDE, sessions_total=before + 1)
+    with _api(fresh_db, ScriptedChatModel(replies=[]), caps) as api:
+        assert _two_at_once(api, lambda: _new_session(api)) == [200, 429]
+    assert _live_sessions(db) == before + 1
+
+
+@pytest.mark.db
+def test_session_refused_by_a_cap_leaves_no_rows(db: psycopg.Connection, fresh_db: str) -> None:
+    caps = Caps(sessions_per_ip=WIDE, sessions_total=_live_sessions(db))
+    with _api(fresh_db, ScriptedChatModel(replies=[]), caps) as api:
+        conversations = _conversations(db)
+        sessions = db.execute("SELECT count(*) FROM store.sessions").fetchone()
+        assert _new_session(api) == 429
+        assert _conversations(db) == conversations
+        assert db.execute("SELECT count(*) FROM store.sessions").fetchone() == sessions

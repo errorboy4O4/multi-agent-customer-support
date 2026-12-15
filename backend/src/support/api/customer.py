@@ -25,7 +25,7 @@ from support.api.models import (
     SessionRequest,
     SessionResponse,
 )
-from support.api.quota import check_caps, check_session_caps, hash_ip
+from support.api.quota import CapReached, check_caps, hash_ip
 from support.api.sessions import start_session
 from support.db.messages import load_messages
 from support.obs.diagnostic import proxy_diagnostic_line
@@ -87,10 +87,6 @@ def new_session(
                 request.headers, peer, settings.ip_hash_key, chosen_hash=ip_hash, source=source
             ),
         )
-    reached = check_session_caps(conn, ip_hash=ip_hash, caps=settings.caps)
-    if reached is not None:
-        logger.info("session cap reached: %s", reached)  # the cap's name only
-        raise HTTPException(429, LIMIT_REACHED)
     try:
         token = start_session(
             conn,
@@ -98,7 +94,11 @@ def new_session(
             architecture=settings.architecture,
             ip_hash=ip_hash,
             now=STORE_NOW,
+            caps=settings.caps,
         )
+    except CapReached as reached:
+        logger.info("session cap reached: %s", reached.cap)  # the cap's name only
+        raise HTTPException(429, LIMIT_REACHED) from None
     except LookupError:  # a reset between the two statements
         raise HTTPException(404, NO_CUSTOMER) from None
     return SessionResponse(token=token, customer_name=row[0])

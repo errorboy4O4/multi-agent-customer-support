@@ -14,6 +14,21 @@ from support.api.settings import Caps
 
 Cap = Literal["session", "ip", "total"]
 
+# Each cap's check and the row it counts happen under one advisory lock (D25), so
+# simultaneous requests can't all pass the check. TURN_LOCK (customer.py) is 6.
+CAP_LOCK = 7
+MESSAGE_CAPS = 0
+SESSION_CAPS = 1
+
+
+class CapReached(Exception):
+    """A new session would pass this session cap (D25)."""
+
+    def __init__(self, cap: Literal["ip", "total"]) -> None:
+        super().__init__(cap)
+        self.cap: Literal["ip", "total"] = cap
+
+
 # Log rows use real time (the database's clock), not the store's STORE_NOW. The evals'
 # conversations (a run_id or a test_id) use their own quota and never count.
 _COUNTS = """

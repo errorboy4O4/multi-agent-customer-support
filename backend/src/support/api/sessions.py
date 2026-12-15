@@ -8,6 +8,8 @@ from datetime import datetime
 
 import psycopg
 
+from support.api.quota import CAP_LOCK, SESSION_CAPS, CapReached, check_session_caps
+from support.api.settings import Caps
 from support.db.conversations import Architecture, create_conversation
 from support.tools.context import SessionError, create_session
 
@@ -19,12 +21,19 @@ def start_session(
     architecture: Architecture,
     ip_hash: str,
     now: datetime,
+    caps: Caps,
 ) -> str:
     """Create the session and its conversation in one transaction; returns the token.
 
-    Raises LookupError if there's no such customer.
+    The session caps are checked inside it, under a lock the commit releases (D25), so
+    simultaneous requests can't both pass them. Raises CapReached if one would be passed,
+    and LookupError if there's no such customer.
     """
     with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CAP_LOCK, SESSION_CAPS))
+        reached = check_session_caps(conn, ip_hash=ip_hash, caps=caps)
+        if reached is not None:
+            raise CapReached(reached)
         found = conn.execute(
             "SELECT 1 FROM store.customers WHERE id = %s", (customer_id,)
         ).fetchone()
