@@ -13,6 +13,10 @@ from support.api.app import create_app
 from support.api.settings import load_api_settings
 from support.llm.client import ChatClient
 from support.llm.config import load_app_config
+from support.obs.logs import send_app_logs_to_stderr
+
+# uvicorn configures only its own loggers; without this the app's INFO lines are dropped.
+send_app_logs_to_stderr()
 
 # run_turn writes every model request to log.llm_calls.
 app = create_app(load_api_settings(), ChatClient(load_app_config(eval_mode=False)))

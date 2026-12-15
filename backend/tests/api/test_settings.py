@@ -22,6 +22,7 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         "TRUSTED_PROXY_HOPS",
         "GOOGLE_CLIENT_ID",
         "STAFF_EMAILS",
+        "PROXY_DIAGNOSTIC",
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql://u@localhost/support_dev")
@@ -130,3 +131,15 @@ def test_staff_emails_are_required(
         monkeypatch.setenv("STAFF_EMAILS", value)
     with pytest.raises(ConfigError, match="STAFF_EMAILS"):
         load_api_settings(env_file=env)
+
+
+@pytest.mark.parametrize(
+    ("value", "on"), [(None, False), ("1", True), ("0", False), ("yes", False)]
+)
+def test_proxy_diagnostic_is_on_only_for_1(
+    env: Path, monkeypatch: pytest.MonkeyPatch, value: str | None, on: bool
+) -> None:
+    # Off by default; on only for one short checking window (D23).
+    if value is not None:
+        monkeypatch.setenv("PROXY_DIAGNOSTIC", value)
+    assert load_api_settings(env_file=env).proxy_diagnostic is on

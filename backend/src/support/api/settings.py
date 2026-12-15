@@ -42,6 +42,9 @@ class ApiSettings:
     caps: Caps = field(default_factory=Caps)
     reseed_on_startup: bool = False  # DEMO_RESEED=1: migrate and reseed on start (D13)
     trusted_proxy_hops: int = 0  # TRUSTED_PROXY_HOPS: proxies in front (M7 decision 4)
+    # PROXY_DIAGNOSTIC=1: log the proxy headers' shape per new session, hashed (M9; D23).
+    # Off by default; on only for one short checking window.
+    proxy_diagnostic: bool = False
 
 
 def load_api_settings(env_file: Path = ENV_FILE) -> ApiSettings:
@@ -76,4 +79,5 @@ def load_api_settings(env_file: Path = ENV_FILE) -> ApiSettings:
         staff_emails=staff,
         reseed_on_startup=os.environ.get("DEMO_RESEED") == "1",
         trusted_proxy_hops=int(hops),
+        proxy_diagnostic=os.environ.get("PROXY_DIAGNOSTIC") == "1",
     )

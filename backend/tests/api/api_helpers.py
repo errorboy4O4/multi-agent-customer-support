@@ -21,6 +21,7 @@ def settings_for(
     *,
     reseed: bool = False,
     proxy_hops: int = 0,
+    proxy_diagnostic: bool = False,
     staff: frozenset[str] = frozenset({STAFF_EMAIL}),
 ) -> ApiSettings:
     return ApiSettings(
@@ -31,6 +32,7 @@ def settings_for(
         caps=caps or Caps(),
         reseed_on_startup=reseed,
         trusted_proxy_hops=proxy_hops,
+        proxy_diagnostic=proxy_diagnostic,
         google_client_id=TEST_CLIENT_ID,
         staff_emails=staff,
     )

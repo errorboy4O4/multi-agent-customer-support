@@ -28,6 +28,7 @@ from support.api.models import (
 from support.api.quota import check_caps, check_session_caps, hash_ip
 from support.api.sessions import start_session
 from support.db.messages import load_messages
+from support.obs.diagnostic import proxy_diagnostic_line
 from support.seed.build import STORE_NOW
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,11 @@ def new_session(
         request.headers.get("x-forwarded-for"), peer, settings.trusted_proxy_hops
     )
     ip_hash = hash_ip(address, settings.ip_hash_key)  # never the raw address (D13)
+    if settings.proxy_diagnostic:  # one short checking window only (D23)
+        logger.info(
+            "%s",
+            proxy_diagnostic_line(request.headers, peer, settings.ip_hash_key, chosen_hash=ip_hash),
+        )
     reached = check_session_caps(conn, ip_hash=ip_hash, caps=settings.caps)
     if reached is not None:
         logger.info("session cap reached: %s", reached)  # the cap's name only
