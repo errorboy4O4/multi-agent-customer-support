@@ -178,6 +178,7 @@ The full log, with every option considered, is [docs/decisions.md](docs/decision
 | [D19](docs/decisions.md#d19-eval-model-gemini-35-flash-lite-on-the-free-tier-for-all-6-scored-runs-decided-8-dec-2026-m5-plan-task-8) Eval model | Gemini 3.5 Flash-Lite, free tier, for all 6 runs | Groq gpt-oss (about 10.5 days of its daily token limit, never measured on the harness); Claude Haiku with up to $5 of credit (a new provider and a paid cap; kept as a later option) |
 | [D22](docs/decisions.md#d22-staff-sign-in-google-id-token-an-email-allowlist-and-our-own-staff-session-decided-14-dec-2026-m8-plan) Staff access | The backend verifies Google's ID token, checks an email allowlist, and issues its own 8-hour staff token; each decision records who made it | Verifying Google's token on every request (it lasts an hour and can't be revoked); a managed auth service (a new vendor); the code flow with cookies (a client secret, and cross-site cookies between Vercel and Render) |
 | [D24](docs/decisions.md#d24-the-per-ip-caps-count-the-visitors-address-from-cf-connecting-ip-decided-15-dec-2026-m10-task-1) Visitor address | The per-IP caps count Cloudflare's CF-Connecting-IP (IPv6 by its /64); without a valid one, visitors share one count | Falling back to X-Forwarded-For or the peer (a visitor can forge both on Render); TRUSTED_PROXY_HOPS=3 (breaks silently if the hop count changes); refusing requests without the header |
+| [D25](docs/decisions.md#d25-the-caps-check-and-insert-run-under-one-lock-decided-15-dec-2026-m10-task-group-2) Cap atomicity | Each cap's check and insert run under one Postgres advisory lock, held until the row is saved | Holding it for the whole turn; a counter table; a serializable transaction; a lock timeout with a new 503 |
 
 ## Known limitations
 
@@ -197,7 +198,7 @@ The full log, with every option considered, is [docs/decisions.md](docs/decision
 
 **The demo's caps:**
 - Messages are capped at 20 per session, 40 per IP address and 120 in total, and new sessions at 20 per IP address and 300 in total, each over a rolling 24 hours. These are design limits, not measurements.
-- Under simultaneous requests the caps can be slightly exceeded: the count and the insert aren't one atomic step.
+- Simultaneous requests can't push a cap past its limit: each cap is checked, and the row it counts is saved, under one database lock (D25). Tests send two requests at once against each per-IP and total cap. The lock is held only until the message or session is saved, not while the model answers.
 - **The per-IP caps count the address Cloudflare reports for each visitor (D24), checked live on 15 Dec 2026.** In a short diagnostic window, one request over IPv4 and one over IPv6, each with a forged `X-Forwarded-For: 192.0.2.1`, were each counted by the sender's own public address, matched by keyed hash, and the forged entry was ignored. A browser session from the same laptop matched as well. Before this fix (M7 until 15 Dec 2026) the caps counted a proxy/infrastructure address that unrelated visitors shared. If Cloudflare's header is ever missing or invalid, every such visitor shares one count. The API has only IPv4 addresses, so a visitor whose network uses IPv6 reaches it through that network's NAT64 gateway (seen on the owner's network) and is counted by the gateway's IPv4 address, which other customers of that network can share. The code that groups IPv6 addresses by /64 is therefore unused on Render today. The total caps are what bound overall use. Addresses are stored only as a keyed hash.
 - The Groq fallback has its own project, but Groq's token limits are shared across the whole organisation. The total message cap is what bounds Groq tokens.
 
@@ -239,9 +240,10 @@ From `backend/uv.lock`, `backend/.python-version`, `frontend/package-lock.json`,
 - CI (GitHub Actions) runs on every push and never calls an LLM.
   - **Backend:** ruff (lint and format), pyright, and pytest against a Postgres service container.
   - **Frontend:** a check that the committed API types match the ones generated from the OpenAPI contract, type-checking and a production build.
-- **The money guarantees are proven by tests, not by the eval:**
+- **The money guarantees and the demo caps are proven by tests, not by the eval:**
   - `request_refund` called directly with an ineligible order, the wrong customer or a duplicate creates no approval request;
   - two simultaneous refund requests make one row, and two simultaneous approvals make one payout;
+  - two simultaneous messages or new sessions can't pass a per-IP or total cap;
   - another customer's order is a generic not-found;
   - the reset restores the identical seed, ID sequences included;
   - every `/api/staff/*` route except login refuses a request without a staff token. The test reads the routes from the OpenAPI contract, so a new staff route is covered without editing it.
