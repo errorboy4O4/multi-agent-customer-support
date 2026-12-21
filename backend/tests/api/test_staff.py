@@ -10,6 +10,7 @@ from google_keys import FakeGoogleKeys
 from langchain_core.messages import AIMessage
 
 from support.agents.nodes import FIXED_REPLIES
+from support.auth.tokens import token_hash
 
 pytestmark = pytest.mark.db
 
@@ -128,8 +129,8 @@ def test_handoff_from_a_chat_appears_with_its_transcript(
     model.replies.append(AIMessage("human_requested"))
     reply = api.post("/api/chat", headers=headers, json={"text": "I want a person"}).json()
     conversation = db.execute(
-        "SELECT conversation_id FROM store.sessions WHERE token = %s",
-        (headers["X-Session-Token"],),
+        "SELECT conversation_id FROM store.sessions WHERE token_hash = %s",
+        (token_hash(headers["X-Session-Token"]),),
     ).fetchone()
     name = db.execute("SELECT full_name FROM store.customers WHERE id = 2").fetchone()
     assert conversation is not None and name is not None

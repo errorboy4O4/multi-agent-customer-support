@@ -5,10 +5,9 @@ a copy of the database can't be used to sign in. Sessions last 8 hours (the tabl
 default) and are checked against the database clock.
 """
 
-import hashlib
-import secrets
-
 import psycopg
+
+from support.auth.tokens import new_token, token_hash
 
 
 def parse_allowlist(raw: str) -> frozenset[str]:
@@ -20,18 +19,14 @@ def is_staff(email: str, allowlist: frozenset[str]) -> bool:
     return email.strip().lower() in allowlist
 
 
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
 def start_staff_session(conn: psycopg.Connection, email: str) -> str:
     """A new 8-hour session for the email; returns the raw token. Expired rows go first."""
-    token = secrets.token_urlsafe(32)
+    token = new_token()
     with conn.transaction():
         conn.execute("DELETE FROM auth.staff_sessions WHERE expires_at <= now()")
         conn.execute(
             "INSERT INTO auth.staff_sessions (token_hash, email) VALUES (%s, %s)",
-            (_hash(token), email.strip().lower()),
+            (token_hash(token), email.strip().lower()),
         )
     return token
 
@@ -40,10 +35,10 @@ def staff_session_email(conn: psycopg.Connection, token: str) -> str | None:
     """The session's email, or None for an unknown or expired token."""
     row = conn.execute(
         "SELECT email FROM auth.staff_sessions WHERE token_hash = %s AND expires_at > now()",
-        (_hash(token),),
+        (token_hash(token),),
     ).fetchone()
     return None if row is None else str(row[0])
 
 
 def end_staff_session(conn: psycopg.Connection, token: str) -> None:
-    conn.execute("DELETE FROM auth.staff_sessions WHERE token_hash = %s", (_hash(token),))
+    conn.execute("DELETE FROM auth.staff_sessions WHERE token_hash = %s", (token_hash(token),))

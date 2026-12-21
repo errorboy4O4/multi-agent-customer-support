@@ -81,7 +81,7 @@ def test_reset_restarts_identity(db: psycopg.Connection, seed: Seed) -> None:
 
 
 def test_reset_clears_runtime_rows(db: psycopg.Connection, seed: Seed) -> None:
-    db.execute("INSERT INTO store.sessions (token, customer_id) VALUES ('t-1', 1)")
+    db.execute("INSERT INTO store.sessions (token_hash, customer_id) VALUES ('t-1', 1)")
     db.execute("INSERT INTO store.handoffs (customer_id, reason, summary) VALUES (1, 'angry', 'x')")
     _new_refund_request(db)
     reset_store(db, seed)

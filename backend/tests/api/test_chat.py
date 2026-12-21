@@ -13,6 +13,7 @@ from langchain_core.messages.tool import tool_call
 from support.agents.nodes import FIXED_REPLIES
 from support.api.app import create_app
 from support.api.quota import hash_ip
+from support.auth.tokens import token_hash
 from support.db.reset import reset_store
 
 pytestmark = pytest.mark.db
@@ -20,8 +21,8 @@ pytestmark = pytest.mark.db
 
 def _conversation(db: psycopg.Connection, headers: dict[str, str]) -> int:
     row = db.execute(
-        "SELECT conversation_id FROM store.sessions WHERE token = %s",
-        (headers["X-Session-Token"],),
+        "SELECT conversation_id FROM store.sessions WHERE token_hash = %s",
+        (token_hash(headers["X-Session-Token"]),),
     ).fetchone()
     assert row is not None and row[0] is not None
     return int(row[0])

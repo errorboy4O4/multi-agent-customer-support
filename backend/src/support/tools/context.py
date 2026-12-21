@@ -4,13 +4,14 @@ The customer is always looked up from the session token on the server, never tak
 an LLM argument or a request body (D3, D7, D11).
 """
 
-import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
 import psycopg
+
+from support.auth.tokens import new_token, token_hash
 
 # A tool takes the context, then its validated arguments by keyword, and returns a dict
 # that can be stored as JSON.
@@ -52,19 +53,20 @@ class ToolContext:
 
 
 def create_session(conn: psycopg.Connection, customer_id: int, now: datetime) -> str:
-    """Store a new random token for this customer and return it (D11 tightening 1)."""
+    """Store a new random token for this customer and return it (D11 tightening 1). Only
+    its SHA-256 is stored (audit, 21 Dec 2026)."""
     _require_aware(now)
-    token = secrets.token_urlsafe(32)
+    token = new_token()
     conn.execute(
-        "INSERT INTO store.sessions (token, customer_id, created_at) VALUES (%s, %s, %s)",
-        (token, customer_id, now),
+        "INSERT INTO store.sessions (token_hash, customer_id, created_at) VALUES (%s, %s, %s)",
+        (token_hash(token), customer_id, now),
     )
     return token
 
 
 def customer_for_session(conn: psycopg.Connection, token: str) -> int:
     row = conn.execute(
-        "SELECT customer_id FROM store.sessions WHERE token = %s", (token,)
+        "SELECT customer_id FROM store.sessions WHERE token_hash = %s", (token_hash(token),)
     ).fetchone()
     if row is None:
         raise SessionError("unknown session token")  # never the token itself: it's a secret
