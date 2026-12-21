@@ -55,7 +55,7 @@ jobs:
       - name: Tests
         run: uv run pytest
 
-  # The frontend: tsc and a build, no component tests (D12). The generated API types must
+  # The frontend: tsc, pure unit tests run by Node and a build; no component tests (D12, D27). The generated API types must
   # match openapi.json, so a changed API that the frontend hasn't caught up with fails here.
   frontend:
     runs-on: ubuntu-latest
@@ -82,6 +82,9 @@ jobs:
 
       - name: Type check
         run: npm run typecheck
+
+      - name: Unit tests (pure logic, Node's test runner)
+        run: npm test
 
       - name: Build
         run: npm run build

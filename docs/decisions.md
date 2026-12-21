@@ -565,6 +565,28 @@ Options considered:
   - hashing old tokens in place in 009 (rejected: it would keep pre-migration sessions alive, and the demo reseeds anyway);
   - a strict `style-src` without inline styles (rejected: it blocks the sign-in button's styles).
 
+## D27. A guided demo, a static first screen, and failed messages kept (approved by the owner, 22 Dec 2026)
+
+- **Why:** an external review of the live demo (22 Dec 2026) found that a visitor doesn't know what to ask, that a slow script shows a blank page, and that a refused message could vanish when the customer had typed another one meanwhile. The owner approved free frontend fixes only. Paid hosting, a tracking shortcut that skips the agent, prompt or routing changes, a stock tool and a higher message cap were ruled out.
+- **Decision:**
+  - **Guided demo:**
+    - the picker features Diya Krishnan (customer 2), and the chat offers her five suggested questions about her own orders: tracking ORD-1064, exchanging the ORD-1022 polo for L, returning one item of ORD-1002, ORD-1144 in Hinglish, and asking for a person;
+    - every suggestion goes through `POST /api/chat` like a typed message. The exchange to L can't book anything (L has no stock, and stock only goes down), and the refund question only shows the amount, so every change still needs the customer's own yes;
+    - the questions live in `frontend/src/demo/guided.json`, and a backend test checks them against the seed after a reseed and after earlier visitors went through with every offer;
+    - four use the exact first message of eval tests that passed in all three scored router runs (mi-02, re-02, or-09, ho-07); the tracking question is worded like or-02, on a different order.
+  - **Static first screen:** `index.html` holds a short introduction and a reload link, replaced when React mounts. No inline script or style, so the D26 CSP is unchanged.
+  - **Failed messages:**
+    - a message with no reply stays on screen as "not sent" with Copy, Retry and Dismiss, and the message box is never overwritten;
+    - after no answer or a server error, the page reads the conversation before it offers a resend, and Retry reads it again first, so a saved message is never sent twice. The check counts the customer's messages, so an earlier message with the same words doesn't count;
+    - the server-side refund idempotency (D10 rule a) is unchanged and still covers a second yes.
+  - **Wake screen:** it says "Connecting to the demo" first. After two failed checks it says the visitor looks offline (checks that fail at once, or the browser reports no network) or that the server is starting (held requests or an error status).
+  - **Tests:** the failed-message and wake logic are pure TypeScript modules tested with Node's own test runner (`npm test`, also in CI). No new dependency, and still no component tests (D12).
+- **Options considered:**
+  - ORD-1022 for every suggestion (rejected: one order can't show tracking, an exchange and a refund at once);
+  - a successful exchange as the suggestion (rejected: the first visitor would use it up until the next reseed);
+  - putting a failed message back in the box (rejected: that is how the review lost it);
+  - Vitest or a component-test library (rejected: a new dependency, and D12 has no component tests).
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.

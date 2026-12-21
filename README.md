@@ -240,7 +240,7 @@ From `backend/uv.lock`, `backend/.python-version`, `frontend/package-lock.json`,
 
 - CI (GitHub Actions) runs on every push and never calls an LLM.
   - **Backend:** ruff (lint and format), pyright, and pytest against a Postgres service container.
-  - **Frontend:** a check that the committed API types match the ones generated from the OpenAPI contract, type-checking and a production build.
+  - **Frontend:** a check that the committed API types match the ones generated from the OpenAPI contract, type-checking, unit tests of the chat's failed-message and wake-screen logic (Node's own test runner, no component tests), and a production build.
 - **The money guarantees and the demo caps are proven by tests, not by the eval:**
   - `request_refund` called directly with an ineligible order, the wrong customer or a duplicate creates no approval request;
   - two simultaneous refund requests make one row, and two simultaneous approvals make one payout;

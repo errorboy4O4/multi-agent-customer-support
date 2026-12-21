@@ -1,4 +1,5 @@
-// Where the site opens: the wordmark, then the demo customers (M6 plan, Task 6).
+// Where the site opens: the wordmark, the guided demo's customer (D27), then all the demo
+// customers (M6 plan, Task 6).
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api, session, type Customer } from '../api/client'
@@ -6,6 +7,7 @@ import { DataNotice } from '../components/DataNotice'
 import { WakeScreen } from '../components/WakeScreen'
 import type { Wake } from '../components/useWake'
 import { Wordmark } from '../components/Wordmark'
+import guided from '../demo/guided.json'
 
 export function Picker({ wake }: { wake: Wake }) {
   const navigate = useNavigate()
@@ -33,6 +35,9 @@ export function Picker({ wake }: { wake: Wake }) {
     }
   }, [wake.status, round])
 
+  // Shown only if the API still lists that customer under that name.
+  const featured = customers?.find((c) => c.id === guided.customer.id && c.name === guided.customer.name)
+
   async function start(customer: Customer) {
     setStarting(customer.id)
     setError(null)
@@ -52,7 +57,10 @@ export function Picker({ wake }: { wake: Wake }) {
         <h1 className="landing-mark">
           <Wordmark size={64} animate />
         </h1>
-        <p className="lede">Customer support for a fictional Indian fashion store. Pick a demo customer to start a chat.</p>
+        <p className="lede">
+          Customer support for a fictional Indian fashion store. Start the guided demo, or pick any demo customer to chat
+          as.
+        </p>
         {notice && (
           <p className="alert info" role="status">
             {notice}
@@ -76,9 +84,27 @@ export function Picker({ wake }: { wake: Wake }) {
           </div>
         ) : null}
         {wake.status === 'awake' && !customers && !error && <p className="muted">Loading customers…</p>}
+        {featured && (
+          <section className="guided" aria-labelledby="guided">
+            <h2 id="guided">Guided demo</h2>
+            <p>
+              Chat as {featured.name}. The chat suggests questions to try: tracking an order, a size exchange, a refund,
+              Hinglish and asking for a person.
+            </p>
+            <button
+              type="button"
+              className="send"
+              disabled={starting !== null}
+              aria-busy={starting === featured.id}
+              onClick={() => start(featured)}
+            >
+              Start the guided demo
+            </button>
+          </section>
+        )}
         {customers && (
           <section aria-labelledby="chat-as">
-            <h2 id="chat-as">Chat as</h2>
+            <h2 id="chat-as">{featured ? 'Or chat as any demo customer' : 'Chat as'}</h2>
             <div className="people">
               {customers.map((c) => (
                 <button
