@@ -53,11 +53,15 @@ const UNREACHABLE = "Can't reach the demo server. Check your connection, then tr
 export class ApiError extends Error {
   readonly status: number // 0 when the request never got an answer
   readonly kind?: string // pydantic's error type on a 422, such as "string_too_long"
+  // With status 0: 'timeout' if the request was held past its timeout, 'network' if it failed
+  // at once (no connection). The wake screen tells them apart (D27).
+  readonly reason?: 'timeout' | 'network'
 
-  constructor(status: number, message: string, kind?: string) {
+  constructor(status: number, message: string, kind?: string, reason?: 'timeout' | 'network') {
     super(message)
     this.status = status
     this.kind = kind
+    this.reason = reason
   }
 }
 
@@ -107,8 +111,9 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     })
-  } catch {
-    throw new ApiError(0, UNREACHABLE)
+  } catch (e) {
+    const held = e instanceof DOMException && e.name === 'TimeoutError'
+    throw new ApiError(0, UNREACHABLE, undefined, held ? 'timeout' : 'network')
   }
 
   if (response.status === 401 && staff && path !== LOGIN_PATH) {

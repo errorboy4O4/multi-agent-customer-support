@@ -9,7 +9,19 @@
     <title>Neel Dhaga support (demo)</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Shown until the app's script runs; React replaces it when it mounts (D27). No inline
+         script or style, so the CSP in vercel.json stays as it is. -->
+    <div id="root">
+      <main class="landing">
+        <div class="landing-inner">
+          <h1 class="static-mark">neel dhaga</h1>
+          <p class="lede">A demo of AI customer support for a fictional Indian fashion store, with made-up data.</p>
+          <p class="muted">Loading the demo. Its server sleeps when nobody's using it, so the first visit can take 30–40 seconds.</p>
+          <p class="muted">Nothing after a minute? <a href="">Reload the page</a>.</p>
+          <noscript><p class="alert">This demo needs JavaScript. Turn it on, then reload the page.</p></noscript>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

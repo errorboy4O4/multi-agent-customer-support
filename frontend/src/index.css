@@ -35,6 +35,8 @@ a { color: var(--indigo); }
 .landing { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 48px 20px; }
 .landing-inner { width: min(600px, 100%); }
 .landing-mark { margin-bottom: 18px; font-size: inherit; }
+/* The wordmark as plain text in index.html, before the script draws the real one (D27). */
+.static-mark { margin-bottom: 18px; font: 500 52px/1.1 var(--display); color: var(--indigo); letter-spacing: -0.01em; }
 .lede { color: var(--muted); margin-bottom: 28px; }
 .landing h2 { font-size: 14px; font-weight: 600; color: var(--muted); margin-bottom: 10px; }
 /* All 50 seeded customers: three columns on a desktop, two on a phone. */
@@ -43,6 +45,10 @@ a { color: var(--indigo); }
 .people button:hover:not(:disabled) { border-color: #c9ccd3; }
 .people button:disabled { color: var(--muted); }
 .people button[aria-busy='true'] { color: var(--ink); border-color: var(--indigo); }
+/* The guided demo (D27): one customer whose orders the suggested questions are about. */
+.guided { margin-bottom: 26px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.guided p { color: var(--muted); margin-bottom: 12px; }
+.guided .send:disabled { opacity: 0.6; }
 .wake { min-height: 48px; margin-bottom: 22px; color: var(--muted); }
 .wake .ghost { margin-top: 10px; }
 .landing .muted { margin-bottom: 22px; }
@@ -60,6 +66,18 @@ a { color: var(--indigo); }
 .msg.agent { align-self: flex-start; background: var(--agent); }
 .msg.pending { color: var(--muted); }
 .empty { color: var(--muted); text-align: center; padding-top: 12vh; }
+/* A message that got no reply (D27): kept on screen, outlined instead of filled. */
+.unsent { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
+.msg.you.failed { background: #fff; color: var(--ink); border: 1px dashed var(--danger); }
+.unsent-why { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; font-size: 13px; color: var(--danger); text-align: right; }
+.unsent-why.info { align-self: center; justify-content: center; color: var(--muted); }
+.unsent-actions { display: flex; gap: 6px; }
+.unsent-actions .ghost { padding: 3px 10px; font-size: 13px; }
+/* The guided demo's suggested questions, above the message box. */
+.suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.suggest button { padding: 6px 12px; border: 1px solid #cdd3ea; border-radius: 999px; background: #fff; color: var(--indigo); font-size: 14px; }
+.suggest button:hover:not(:disabled) { border-color: var(--indigo); }
+.suggest button:disabled { opacity: 0.5; }
 .composer { width: min(680px, 100% - 40px); margin: 0 auto; padding: 12px 0 24px; }
 .composer .notice { margin-bottom: 8px; }
 .composer .alert { margin-bottom: 8px; }
@@ -128,6 +146,9 @@ th:last-child, td:last-child { padding-right: 24px; }
 
 @media (max-width: 600px) {
   .people button { padding: 10px 12px; }
+  /* One row that scrolls sideways, so the suggestions don't take the conversation's room. */
+  .suggest { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .suggest button { flex: none; }
   .top-inner, .log-inner, .composer { width: calc(100% - 32px); }
   .who .as, .ghost .long { display: none; }
   .bar-note { margin-left: 0; flex-basis: 100%; }

@@ -1,0 +1,10 @@
+{
+  "customer": { "id": 2, "name": "Diya Krishnan" },
+  "suggestions": [
+    { "label": "Track an order", "text": "Has my order ORD-1064 shipped yet?" },
+    { "label": "Exchange a size", "text": "Please exchange the striped polo from ORD-1022 for size L." },
+    { "label": "Ask about a refund", "text": "I want to return only the oversized tee from ORD-1002. I'm keeping the joggers." },
+    { "label": "Ask in Hinglish", "text": "Mera order ORD-1144 kab tak aayega?" },
+    { "label": "Ask for a person", "text": "I'd like to speak to a human agent, please." }
+  ]
+}
