@@ -10,6 +10,7 @@ import psycopg
 
 from support.api.quota import CAP_LOCK, SESSION_CAPS, CapReached, check_session_caps
 from support.api.settings import Caps
+from support.auth.tokens import token_hash
 from support.db.conversations import Architecture, create_conversation
 from support.db.transactions import use_read_committed
 from support.tools.context import SessionError, create_session
@@ -48,8 +49,8 @@ def start_session(
         )
         token = create_session(conn, customer_id, now)
         conn.execute(
-            "UPDATE store.sessions SET conversation_id = %s WHERE token = %s",
-            (conversation, token),
+            "UPDATE store.sessions SET conversation_id = %s WHERE token_hash = %s",
+            (conversation, token_hash(token)),
         )
     return token
 
@@ -58,7 +59,8 @@ def session_conversation(conn: psycopg.Connection, token: str) -> tuple[int, int
     """(customer_id, conversation_id) for the token. Raises SessionError for an unknown
     token, for example one issued before a store reset."""
     row = conn.execute(
-        "SELECT customer_id, conversation_id FROM store.sessions WHERE token = %s", (token,)
+        "SELECT customer_id, conversation_id FROM store.sessions WHERE token_hash = %s",
+        (token_hash(token),),
     ).fetchone()
     if row is None or row[1] is None:
         raise SessionError("unknown session token")  # never the token itself: it's a secret

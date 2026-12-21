@@ -2,7 +2,9 @@
 
 With DEMO_RESEED=1 (the deployed demo only, D13), startup applies any new migrations and
 reseeds the store before the first request, so every cold start begins from the seed.
-The log schema is kept: the caps count from it.
+The log schema is kept: the caps count from it. The same flag turns off the interactive
+docs (/docs, /redoc, /openapi.json) there: they list every route, staff ones included.
+frontend/openapi.json is written from app.openapi(), which works either way.
 """
 
 from collections.abc import AsyncIterator
@@ -37,7 +39,15 @@ def create_app(
                 reset_store(conn)
         yield
 
-    app = FastAPI(title="Neel Dhaga support API", version="1.0.0", lifespan=lifespan)
+    docs = not settings.reseed_on_startup  # off on the deployed demo (audit, 21 Dec 2026)
+    app = FastAPI(
+        title="Neel Dhaga support API",
+        version="1.0.0",
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
     app.state.settings = settings
     app.state.client = client
     # Google's published keys, for checking staff sign-ins (M8; D22). Tests pass their own.

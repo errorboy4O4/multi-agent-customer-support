@@ -1,9 +1,10 @@
+import shutil
 from pathlib import Path
 
 import psycopg
 import pytest
 
-from support.db.migrate import MigrationError, apply_migrations
+from support.db.migrate import MIGRATIONS_DIR, MigrationError, apply_migrations
 
 pytestmark = pytest.mark.db
 
@@ -70,3 +71,32 @@ def test_migration_008_adds_staff_sessions_and_decided_by(conn: psycopg.Connecti
         ("auth", "staff_sessions", "token_hash", "text", "NO"),
         ("store", "refund_requests", "decided_by", "text", "YES"),
     ]
+
+
+def test_migration_009_ends_sessions_with_plain_tokens(
+    conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    # Customer tokens are stored only as SHA-256 from 009 on (audit, 21 Dec 2026). A
+    # session made before it stored the raw token, so it must not survive the migration.
+    # Everything here is undone: `conn` rolls back.
+    for schema in ("store", "log", "auth"):
+        conn.execute(f"DROP SCHEMA {schema} CASCADE")  # pyright: ignore[reportArgumentType]
+    conn.execute("DROP TABLE public.schema_migrations")
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        if path.name < "009":
+            shutil.copy(path, tmp_path / path.name)
+    apply_migrations(conn, tmp_path)
+    conn.execute(
+        "INSERT INTO store.customers (full_name, phone, email, address, created_at)"
+        " VALUES ('A', '1', 'a@example.com', 'x', now())"
+    )
+    conn.execute(
+        "INSERT INTO store.sessions (token, customer_id) SELECT 'plain', id FROM store.customers"
+    )
+    assert apply_migrations(conn) == ["009_session_token_hash.sql"]
+    assert conn.execute("SELECT count(*) FROM store.sessions").fetchone() == (0,)
+    columns = conn.execute(
+        "SELECT column_name FROM information_schema.columns"
+        " WHERE (table_schema, table_name) = ('store', 'sessions') ORDER BY column_name"
+    ).fetchall()
+    assert columns == [("conversation_id",), ("created_at",), ("customer_id",), ("token_hash",)]

@@ -24,6 +24,7 @@ from support.api.app import create_app
 from support.api.quota import CAP_LOCK, SESSION_CAPS, CapReached, hash_ip
 from support.api.sessions import start_session
 from support.api.settings import Caps
+from support.auth.tokens import token_hash
 from support.db.conversations import create_conversation
 from support.db.messages import MessageRow, append_message
 from support.seed.build import STORE_NOW
@@ -83,8 +84,8 @@ def test_message_over_the_session_cap_is_429_before_any_model_call(
     assert len(model.calls) == 4  # two turns, router and specialist each
     row = db.execute(
         "SELECT count(*) FROM log.messages m JOIN store.sessions s"
-        " ON s.conversation_id = m.conversation_id WHERE s.token = %s AND m.role = 'user'",
-        (headers["X-Session-Token"],),
+        " ON s.conversation_id = m.conversation_id WHERE s.token_hash = %s AND m.role = 'user'",
+        (token_hash(headers["X-Session-Token"]),),
     ).fetchone()
     assert row == (2,)  # the refused message wasn't saved
 
@@ -123,8 +124,8 @@ def test_refused_messages_dont_count(
         headers = start(api)
         assert api.post("/api/chat", headers=headers, json={"text": " "}).status_code == 422
         row = db.execute(
-            "SELECT conversation_id FROM store.sessions WHERE token = %s",
-            (headers["X-Session-Token"],),
+            "SELECT conversation_id FROM store.sessions WHERE token_hash = %s",
+            (token_hash(headers["X-Session-Token"]),),
         ).fetchone()
         assert row is not None
         db2.execute("SELECT pg_advisory_lock(6, %s::int)", (row[0],))
@@ -216,8 +217,8 @@ def test_eval_conversations_never_count_toward_the_session_cap(
 def _ip_hash(db: psycopg.Connection, token: str) -> str:
     row = db.execute(
         "SELECT c.ip_hash FROM store.sessions s JOIN log.conversations c"
-        " ON c.id = s.conversation_id WHERE s.token = %s",
-        (token,),
+        " ON c.id = s.conversation_id WHERE s.token_hash = %s",
+        (token_hash(token),),
     ).fetchone()
     assert row is not None
     return str(row[0])

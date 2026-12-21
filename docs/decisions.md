@@ -542,6 +542,29 @@ Options considered:
   - a lock timeout with a 503 (rejected: a new API response and regenerated client types, outside the atomicity scope);
   - keeping the documented race (rejected by the owner).
 
+## D26. Fixes from the 21 Dec 2026 audit (approved by the owner, 21 Dec 2026)
+
+- **Why:** a read-only audit of main at dc24be4 found one Medium and four Low findings. The money rules checked out and are unchanged.
+- **Decision:**
+  - **Model timeouts (Medium):**
+    - every Gemini and Groq request now ends after 30 s (`REQUEST_TIMEOUT_S`), so in the live app a hung provider falls back (D8) instead of holding the turn;
+    - google-genai had no timeout of its own, and Groq's default was 60 s;
+    - of 514 successful Gemini calls in the local logs (7–15 Dec), one took longer (52.6 s);
+    - evals don't fall back, so a timeout there is a provider error and a retry. The scored runs predate this and weren't re-run.
+  - **API docs (Low):** `/docs`, `/redoc` and `/openapi.json` are off when `DEMO_RESEED=1`, which only the deployed demo sets. They stay on locally, and `frontend/openapi.json` is still written from `app.openapi()`.
+  - **Frontend headers (Low):**
+    - `vercel.json` sends a CSP, `frame-ancestors 'none'` with `X-Frame-Options: DENY`, `nosniff`, and `strict-origin-when-cross-origin`;
+    - scripts load only from this site and Google sign-in's own script;
+    - `style-src` allows inline styles because Google's sign-in button injects them (checked in a browser).
+  - **Customer session tokens (Low):**
+    - only their SHA-256 is stored, like staff tokens (D22);
+    - migration 009 empties `store.sessions` and renames `token` to `token_hash`, so a token issued before it stops working. The demo reseeds on every deploy anyway.
+  - **orjson (Low):** the advisories have no fixed release; it comes in through langgraph-sdk and langsmith and isn't imported by our code. Nothing to change until a release exists.
+- **Options considered:**
+  - a separate env flag for the docs (rejected: `DEMO_RESEED=1` already marks the deployed demo);
+  - hashing old tokens in place in 009 (rejected: it would keep pre-migration sessions alive, and the demo reseeds anyway);
+  - a strict `style-src` without inline styles (rejected: it blocks the sign-in button's styles).
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.

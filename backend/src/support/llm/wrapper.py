@@ -55,6 +55,12 @@ try:
 except ImportError:  # pragma: no cover - depends on google-genai's own dependencies
     pass
 
+# A request that takes longer is a `timeout`, so the live app falls back (D8) instead of
+# holding the turn's lock and connection. google-genai sets no timeout of its own, and
+# Groq's default is 60 s. Of 514 successful Gemini calls in the local logs (7-15 Dec 2026),
+# one took longer than 30 s (52.6 s) and nine longer than 20 s.
+REQUEST_TIMEOUT_S = 30.0
+
 
 @dataclass(frozen=True)
 class CallRecord:
@@ -79,6 +85,7 @@ def get_chat_model(cfg: LLMConfig) -> BaseChatModel:
             temperature=cfg.temperature,
             reasoning_effort=cfg.effort,
             max_retries=1,
+            timeout=REQUEST_TIMEOUT_S,
         )
     if cfg.temperature is None:
         # ChatGroq cannot leave temperature out; its fallback is LangChain's 0.7, not Groq's.
@@ -88,6 +95,7 @@ def get_chat_model(cfg: LLMConfig) -> BaseChatModel:
         temperature=cfg.temperature,
         reasoning_effort=cfg.effort,
         max_retries=0,
+        timeout=REQUEST_TIMEOUT_S,  # the field is request_timeout; this is its alias
     )
 
 

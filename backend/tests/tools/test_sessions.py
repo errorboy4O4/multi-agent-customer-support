@@ -1,5 +1,7 @@
-"""Session tokens: the customer is always looked up on the server (D11 tightening 1)."""
+"""Session tokens: the customer is always looked up on the server (D11 tightening 1).
+Only a token's SHA-256 is stored, like a staff token's (audit, 21 Dec 2026)."""
 
+import hashlib
 from datetime import datetime
 
 import psycopg
@@ -42,3 +44,17 @@ def test_token_cleared_by_reset_is_refused(db: psycopg.Connection) -> None:
 def test_session_refuses_naive_now(db: psycopg.Connection) -> None:
     with pytest.raises(ValueError, match="naive"):
         create_session(db, 1, datetime(2026, 12, 1, 12, 0))
+
+
+def test_only_the_token_hash_is_stored(db: psycopg.Connection) -> None:
+    token = create_session(db, 1, STORE_NOW)
+    stored = db.execute("SELECT token_hash FROM store.sessions").fetchall()
+    assert stored == [(hashlib.sha256(token.encode()).hexdigest(),)]
+    assert token not in str(stored)
+
+
+def test_a_stored_value_does_not_sign_in(db: psycopg.Connection) -> None:
+    # A copy of the table, or a plain token left from before the hashing, is no token.
+    db.execute("INSERT INTO store.sessions (token_hash, customer_id) VALUES ('plain-old', 1)")
+    with pytest.raises(SessionError):
+        customer_for_session(db, "plain-old")
