@@ -213,7 +213,7 @@ export function Chat() {
                     type="button"
                     className="ghost"
                     onClick={() => setUnsent((list) => list.filter((x) => x.id !== u.id))}
-                    aria-label="Dismiss this unsent message"
+                    aria-label={`Dismiss this ${u.unconfirmed ? 'unconfirmed' : 'unsent'} message`}
                   >
                     Dismiss
                   </button>
