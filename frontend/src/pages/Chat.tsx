@@ -11,7 +11,7 @@ import guided from '../demo/guided.json'
 
 const MAX_LENGTH = 1000 // the API's limit (MAX_MESSAGE_LENGTH)
 
-const UNCONFIRMED = "We couldn't tell whether this reached us. Retry checks the conversation first."
+const UNCONFIRMED = 'Delivery unconfirmed. Retry will check whether your message was received before sending it again.'
 const WAITING = {
   coming: 'Your last message reached us. The reply is not in yet; check again in a moment.',
   missing: "Your last message reached us, but it didn't get a reply. Please ask again.",
@@ -99,7 +99,7 @@ export function Chat() {
       else setMessages((m) => m.filter((x) => x.message_id !== mine.id)) // only this bubble
       if (result.kind === 'unsent') {
         const { problem, retry } = result.failure
-        setUnsent((u) => [...u, { ...mine, problem: result.unconfirmed ? UNCONFIRMED : problem, retry }])
+        setUnsent((u) => [...u, { ...mine, problem: result.unconfirmed ? UNCONFIRMED : `Not sent. ${problem}`, retry }])
       }
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) throw e // on a 401 App goes to the picker
@@ -198,7 +198,7 @@ export function Chat() {
                 {u.text}
               </p>
               <p className="unsent-why" role="alert">
-                <span>Not sent. {u.problem}</span>
+                <span>{u.problem}</span>
                 <span className="unsent-actions">
                   <button type="button" className="ghost" onClick={() => copy(u)}>
                     {copied === u.id ? 'Copied' : 'Copy'}
