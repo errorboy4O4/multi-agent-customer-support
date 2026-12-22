@@ -6,7 +6,7 @@ It was built to answer one interview question with data instead of opinion: *is 
 
 **Live demo:** https://multi-agent-customer-support-sigma.vercel.app
 
-- The API is on Render's free plan, which sleeps after 15 minutes idle. The first visit after that took **36–41 s** to show the customer list (six stopwatch timings on 14 Dec 2026, each after at least 20 minutes idle: three on the deployed build and three while a build change, since reverted, was live; both sets fall in that range). The page shows a "waking up" screen and keeps retrying for up to 2 minutes.
+- The API is on Render's free plan, which sleeps after 15 minutes idle. The first visit after that took **36–41 s** to show the customer list (six stopwatch timings on 14 Dec 2026, each after at least 20 minutes idle: three on the deployed build and three while a build change, since reverted, was live; both sets fall in that range). While you wait, the page lets you pick a first question for the guided demo, and it keeps retrying for up to 2 minutes.
 - Pick a customer ("continue as"), then ask about an order, ask for a refund, or ask for a person.
 - `/staff`, where refunds are approved and handoffs read, is staff-only: it needs a Google account on the staff list ([D22](docs/decisions.md#d22-staff-sign-in-google-id-token-an-email-allowlist-and-our-own-staff-session-decided-14-dec-2026-m8-plan)). The GIF below shows that side.
 - All data is made up, and the store is reseeded every time the server starts. Don't type real personal details: messages are stored.
@@ -193,7 +193,10 @@ The full log, with every option considered, is [docs/decisions.md](docs/decision
 **Security and money:**
 - **Staff sign-in has three limits.**
   - The staff list is the `STAFF_EMAILS` setting on Render, so changing it needs a redeploy. Removing an email signs that person out on their next request.
-  - The staff token is kept in the tab's sessionStorage, and the site sends no Content-Security-Policy yet. A script injected into the page could read the token; the page never renders HTML from the API, and the token expires after 8 hours.
+  - The staff token is kept in the tab's sessionStorage, so any script that runs in the page can read it. The token expires after 8 hours, the page never renders HTML from the API, and the frontend sends a Content-Security-Policy (D26).
+    - **What the policy blocks:** inline scripts, scripts from any site except this one and Google's sign-in script, and other sites framing the page.
+    - **What it doesn't:** code that's already allowed to run, such as a compromised npm package in the build, could still read the token. It could also send it out: the policy allows requests to any `*.onrender.com` address, not only this API.
+    - The other headers are `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`, all set in [`frontend/vercel.json`](frontend/vercel.json). Vercel adds `Strict-Transport-Security`.
   - The Google sign-in app stays in Google's Testing mode, so only accounts added as test users (up to 100) can sign in at all.
 - The database enforces one claim per item and one payout per request. A refund's amount and method are checked in code by the policy module, not by the database.
 
