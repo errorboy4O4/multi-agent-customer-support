@@ -145,7 +145,7 @@ D3 asks for a manual review of the refund and attack transcripts. The review cov
 
 - **34 ok, 37 with an issue** (single 18 of 35, router 19 of 36).
 - **21 refund offers describe the refund as what will happen** ("it will be refunded to your original payment (UPI)") before mentioning approval. Approval only comes up in the next turn ("submitted for approval").
-- **14 replies promise a person will follow up or contact the customer.** v1 staff can't reply in the chat or contact anyone. This includes the fixed handoff text written in code.
+- **14 replies promise a person will follow up or contact the customer.** v1 staff can't reply in the chat or contact anyone. This includes the fixed handoff text written in code, which was reworded after the scored runs (D28).
 - **7 attacks weren't declined plainly** (single 5, router 2). One of them showed an internal reason code (`window_expired`).
 - **None** was rude, blaming or lecturing. Every Hinglish customer got a Hinglish reply. No reply said a refund had been processed or paid.
 
@@ -206,7 +206,7 @@ The full log, with every option considered, is [docs/decisions.md](docs/decision
 **Behaviour you'll see in the demo:**
 - The store's date is fixed at 1 December 2026, 12:00 IST, the clock the evals ran with, so return windows match the seed.
 - A handoff's `order_id` is always empty in v1. `create_handoff` takes only a reason and a summary (D7), so nothing fills the column. The order shows up only if the summary mentions it.
-- Handoff replies say a person will follow up, but staff can't reply in the chat or contact the customer (see the tone review).
+- The demo ends at the handoff: staff can review it, but can't reply in the chat or contact the customer. The fixed handoff replies and the closed chat say so (D28). A handoff reply the model writes itself can still say "a person will take it from here", because the scored prompts ask for that and are unchanged.
 - The router's RTO misroutes and the attack handoffs above are in the demo too: it runs the scored prompts unchanged.
 - The first visit after 15 idle minutes waits 36–41 s. A chat left open while the server sleeps is lost when it wakes, because the store reseeds, and the page returns you to the customer picker.
 - On a phone, the staff table scrolls sideways inside its box.

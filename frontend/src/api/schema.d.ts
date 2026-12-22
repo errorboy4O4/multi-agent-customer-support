@@ -232,8 +232,22 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ChatMessage */
+        ChatMessage: {
+            /** Message Id */
+            message_id: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "customer" | "agent";
+            /** Text */
+            text: string;
+        };
         /** ChatRequest */
         ChatRequest: {
+            /** Message Id */
+            message_id?: string | null;
             /** Text */
             text: string;
         };
@@ -305,12 +319,14 @@ export interface components {
         };
         /** History */
         History: {
+            /** Answering */
+            answering: boolean;
             /** Closed */
             closed: boolean;
             /** Handoff Id */
             handoff_id: string | null;
             /** Messages */
-            messages: components["schemas"]["HistoryMessage"][];
+            messages: components["schemas"]["ChatMessage"][];
         };
         /** HistoryMessage */
         HistoryMessage: {
@@ -494,7 +510,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Still answering your last message. Wait for the reply, then send again. */
+            /** @description Still answering your last message. Wait for the reply, then send again. Or: This message already reached us. */
             409: {
                 headers: {
                     [name: string]: unknown;

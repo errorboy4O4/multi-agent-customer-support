@@ -425,15 +425,17 @@ def test_groq_named_failure_is_an_invalid_call(
 
 
 def test_fixed_replies_are_the_approved_wording() -> None:
-    # Approved by the owner on 7 Dec 2026 (M4 plan, Task 3 Step 3). The handoff replies no
-    # longer promise a reply in the chat, which v1 staff can't send (M6 plan, decision 3).
+    # Approved by the owner on 7 Dec 2026 (M4 plan, Task 3 Step 3). The handoff replies
+    # promise no reply and no contact, because v1 staff can do neither (D28).
     assert FIXED_REPLIES == {
-        "handoff": "I've passed this to our support team (reference {handoff_id})."
-        " A person will follow up with you.",
+        "handoff": "I've passed this to our support team for review (reference {handoff_id})."
+        " This demo ends at the handoff: no one will reply or get in touch.",
         "two_failed": "I couldn't sort this out here, so I've passed it to our support team"
-        " (reference {handoff_id}). A person will follow up with you.",
-        "closed": "This conversation is with our support team now (reference {handoff_id})."
-        " A person will follow up with you.",
+        " for review (reference {handoff_id})."
+        " This demo ends at the handoff: no one will reply or get in touch.",
+        "closed": "This conversation is with our support team for review"
+        " (reference {handoff_id})."
+        " This demo ends at the handoff: no one will reply or get in touch.",
         "step_limit": "Sorry, I couldn't finish that. Please try again, or ask to talk to a"
         " person.",
         "provider_error": "Sorry, something went wrong on our side. Please try again in a minute.",

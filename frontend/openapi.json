@@ -1,9 +1,56 @@
 {
   "components": {
     "schemas": {
+      "ChatMessage": {
+        "properties": {
+          "message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "role": {
+            "enum": [
+              "customer",
+              "agent"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "text",
+          "message_id"
+        ],
+        "title": "ChatMessage",
+        "type": "object"
+      },
       "ChatRequest": {
         "additionalProperties": false,
         "properties": {
+          "message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
           "text": {
             "maxLength": 1000,
             "title": "Text",
@@ -199,6 +246,10 @@
       },
       "History": {
         "properties": {
+          "answering": {
+            "title": "Answering",
+            "type": "boolean"
+          },
           "closed": {
             "title": "Closed",
             "type": "boolean"
@@ -216,7 +267,7 @@
           },
           "messages": {
             "items": {
-              "$ref": "#/components/schemas/HistoryMessage"
+              "$ref": "#/components/schemas/ChatMessage"
             },
             "title": "Messages",
             "type": "array"
@@ -224,6 +275,7 @@
         },
         "required": [
           "messages",
+          "answering",
           "handoff_id",
           "closed"
         ],
@@ -612,7 +664,7 @@
             "description": "Unknown session"
           },
           "409": {
-            "description": "Still answering your last message. Wait for the reply, then send again."
+            "description": "Still answering your last message. Wait for the reply, then send again. Or: This message already reached us."
           },
           "422": {
             "content": {

@@ -48,14 +48,16 @@ Specialist = Literal["orders", "refunds", "single"]
 # The router's labels (decision 1). The last three go to the handoff node, as the reason.
 Route = Literal["orders", "refunds", "technical", "complaint", "human_requested"]
 
-# Decision 10, wording approved by the owner on 7 Dec 2026 (M4 plan, Task 3 Step 3).
+# Decision 10, wording approved by the owner on 7 Dec 2026 (M4 plan, Task 3 Step 3). Staff can
+# review a handoff but can't reply or contact anyone, so the handoff replies say so (D28).
+_DEMO_ENDS = " This demo ends at the handoff: no one will reply or get in touch."
 FIXED_REPLIES: dict[str, str] = {
-    "handoff": "I've passed this to our support team (reference {handoff_id})."
-    " A person will follow up with you.",
+    "handoff": "I've passed this to our support team for review (reference {handoff_id})."
+    + _DEMO_ENDS,
     "two_failed": "I couldn't sort this out here, so I've passed it to our support team"
-    " (reference {handoff_id}). A person will follow up with you.",
-    "closed": "This conversation is with our support team now (reference {handoff_id})."
-    " A person will follow up with you.",
+    " for review (reference {handoff_id})." + _DEMO_ENDS,
+    "closed": "This conversation is with our support team for review (reference {handoff_id})."
+    + _DEMO_ENDS,
     "step_limit": "Sorry, I couldn't finish that. Please try again, or ask to talk to a person.",
     "provider_error": "Sorry, something went wrong on our side. Please try again in a minute.",
     "empty": "Sorry, I don't have an answer for that. Could you ask again in a different way?",

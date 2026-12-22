@@ -93,7 +93,7 @@ def test_migration_009_ends_sessions_with_plain_tokens(
     conn.execute(
         "INSERT INTO store.sessions (token, customer_id) SELECT 'plain', id FROM store.customers"
     )
-    assert apply_migrations(conn) == ["009_session_token_hash.sql"]
+    assert apply_migrations(conn)[0] == "009_session_token_hash.sql"
     assert conn.execute("SELECT count(*) FROM store.sessions").fetchone() == (0,)
     columns = conn.execute(
         "SELECT column_name FROM information_schema.columns"
