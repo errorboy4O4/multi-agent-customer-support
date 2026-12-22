@@ -207,6 +207,7 @@ The full log, with every option considered, is [docs/decisions.md](docs/decision
 - The store's date is fixed at 1 December 2026, 12:00 IST, the clock the evals ran with, so return windows match the seed.
 - A handoff's `order_id` is always empty in v1. `create_handoff` takes only a reason and a summary (D7), so nothing fills the column. The order shows up only if the summary mentions it.
 - The demo ends at the handoff: staff can review it, but can't reply in the chat or contact the customer. The fixed handoff replies and the closed chat say so (D28). A handoff reply the model writes itself can still say "a person will take it from here", because the scored prompts ask for that and are unchanged.
+- The agent can promise a delivery day that the order data doesn't support. Asked when an out-for-delivery order will arrive, it can answer "aaj aa jayega" ("it will come today"), but the order tools return only the status and the placed and delivered dates. The prompt fix is parked on the branch `feat/truthful-prompts` until a scored eval cycle is run.
 - The router's RTO misroutes and the attack handoffs above are in the demo too: it runs the scored prompts unchanged.
 - The first visit after 15 idle minutes waits 36–41 s. A chat left open while the server sleeps is lost when it wakes, because the store reseeds, and the page returns you to the customer picker.
 - On a phone, the staff table scrolls sideways inside its box.
