@@ -87,6 +87,8 @@ def _line(agent: PromptAgent, start: str) -> str:
         ("Reply in the language", ("orders", "refunds", "single")),
         ("- Refunds:", ("refunds", "single")),
         ("- Size exchanges:", ("refunds", "single")),
+        ("- Delivery timing:", ("orders", "refunds", "single")),
+        ("  Write a short summary", ("orders", "refunds", "single")),
     ],
 )
 def test_shared_rules_are_the_same_word_for_word(
@@ -104,10 +106,20 @@ def test_version_2_rules_are_in_place() -> None:
     assert "even when it names the item and the size" in exchange
     assert "don't say the store will still check the stock" in exchange
     assert "doesn't change the language" in _line("single", "Reply in the language")
-    # D20's rename bumped every prompt once: orders, refunds and single to 3, the router to 2.
+
+
+def test_version_4_rules_are_in_place() -> None:
+    # D29: no tool returns a delivery date to come, and no one replies after a handoff.
+    timing = _line("single", "- Delivery timing:")
+    assert "never an expected delivery date or time" in timing
+    assert "out for delivery" in timing
+    handoff = _line("single", "  Write a short summary")
+    assert "this demo ends at the handoff" in handoff
+    assert "no one will reply or get in touch" in handoff
     for agent in ("orders", "refunds", "single"):
-        assert load_prompt(agent).version == 3
-    assert load_prompt("router").version == 2
+        assert "a person will take it from here" not in load_prompt(agent).text
+        assert load_prompt(agent).version == 4
+    assert load_prompt("router").version == 2  # unchanged since D20
 
 
 def test_router_lists_the_five_labels() -> None:
