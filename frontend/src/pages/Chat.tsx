@@ -1,13 +1,15 @@
 // The chat (M6 plan, Task 6). The customer and the conversation come from the session token;
 // the page never names either. A message that gets no reply stays on screen as "not sent"
-// with Copy and Retry, and the guided demo's customer gets suggested questions (D27).
+// with Copy and Retry, and the guided demo's customer gets suggested questions (D27). A question
+// picked while the server woke starts in the message box, for the customer to send (D31).
 import { useEffect, useRef, useState, type KeyboardEvent, type SubmitEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { api, ApiError, session, type ChatMessage } from '../api/client'
 import { attempt, replyState, type Message } from '../chat/outbox'
 import { DataNotice } from '../components/DataNotice'
 import { Wordmark } from '../components/Wordmark'
 import guided from '../demo/guided.json'
+import { openingText } from '../demo/opening'
 
 const MAX_LENGTH = 1000 // the API's limit (MAX_MESSAGE_LENGTH)
 
@@ -26,13 +28,20 @@ const post = (mine: Message) => api.post('/api/chat', { text: mine.text, message
 
 export function Chat() {
   const navigate = useNavigate()
+  const location = useLocation()
   const name = session.customerName() ?? 'a demo customer'
+  // The question arrives once in the router state, like the picker's notice: keep it for this
+  // visit, then drop it from the history entry, or a reload would fill the box again.
+  const [opening] = useState(() => openingText(location.state, name, guided.customer))
+  useEffect(() => {
+    if (location.state) navigate(location.pathname, { replace: true, state: null })
+  }, [location.state, location.pathname, navigate])
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [round, setRound] = useState(0)
   const [closed, setClosed] = useState(false)
-  const [text, setText] = useState('')
+  const [text, setText] = useState(opening)
   const [busy, setBusy] = useState(false)
   const [unsent, setUnsent] = useState<Unsent[]>([])
   const [waiting, setWaiting] = useState<ReturnType<typeof replyState>>(null) // the last message has no reply
@@ -63,7 +72,9 @@ export function Chat() {
   }, [messages, busy, unsent, waiting])
 
   useEffect(() => {
-    if (loaded) box.current?.focus()
+    if (!loaded || !box.current) return
+    box.current.focus()
+    box.current.setSelectionRange(box.current.value.length, box.current.value.length)
   }, [loaded])
 
   function leave() {
@@ -181,9 +192,11 @@ export function Chat() {
           )}
           {loaded && messages.length === 0 && (
             <p className="empty">
-              {suggestions.length > 0
-                ? 'Pick a question below to see the agents at work, or type your own.'
-                : 'Ask about an order, a return or a refund.'}
+              {opening
+                ? 'Your question is in the box below. Edit it if you like, then press Send.'
+                : suggestions.length > 0
+                  ? 'Pick a question below to see the agents at work, or type your own.'
+                  : 'Ask about an order, a return or a refund.'}
             </p>
           )}
           {messages.map((m, i) => (

@@ -1,13 +1,18 @@
 // Where the site opens: the wordmark, the guided demo's customer (D27), then all the demo
-// customers (M6 plan, Task 6).
-import { useEffect, useState } from 'react'
+// customers (M6 plan, Task 6). While the server wakes, the visitor can already pick a first
+// question for the guided demo (D31).
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api, session, type Customer } from '../api/client'
 import { DataNotice } from '../components/DataNotice'
+import { GuidedStart } from '../components/GuidedStart'
 import { WakeScreen } from '../components/WakeScreen'
 import type { Wake } from '../components/useWake'
 import { Wordmark } from '../components/Wordmark'
 import guided from '../demo/guided.json'
+import { startChat } from '../demo/opening'
+
+const isGuided = (c: Customer) => c.id === guided.customer.id && c.name === guided.customer.name
 
 export function Picker({ wake }: { wake: Wake }) {
   const navigate = useNavigate()
@@ -22,13 +27,28 @@ export function Picker({ wake }: { wake: Wake }) {
   const [error, setError] = useState<string | null>(null)
   const [round, setRound] = useState(0)
   const [starting, setStarting] = useState<number | null>(null)
+  const [question, setQuestion] = useState<string | null>(null)
+  const [queued, setQueued] = useState(false) // start was pressed before the server was ready
+  // Once the visitor has had to wait, the questions stay, so the page doesn't change under them.
+  // /chat shows this page too while the server wakes: that visitor already has a chat.
+  const [waited, setWaited] = useState(false)
+  const waiting = wake.status !== 'checking' && wake.status !== 'awake'
+  if (waiting && !waited && location.pathname === '/') setWaited(true)
+
+  // A start pressed during the wait goes ahead as soon as the customer list is in.
+  const showCustomers = useEffectEvent((list: Customer[]) => {
+    setCustomers(list)
+    setQueued(false)
+    const customer = list.find(isGuided)
+    if (queued && customer) start(customer)
+  })
 
   useEffect(() => {
     if (wake.status !== 'awake') return
     let live = true
     api
       .get('/api/customers')
-      .then((list) => live && setCustomers(list))
+      .then((list) => live && showCustomers(list))
       .catch((e: Error) => live && setError(e.message))
     return () => {
       live = false
@@ -36,15 +56,17 @@ export function Picker({ wake }: { wake: Wake }) {
   }, [wake.status, round])
 
   // Shown only if the API still lists that customer under that name.
-  const featured = customers?.find((c) => c.id === guided.customer.id && c.name === guided.customer.name)
+  const featured = customers?.find(isGuided)
 
   async function start(customer: Customer) {
     setStarting(customer.id)
     setError(null)
     try {
-      const created = await api.post('/api/sessions', { customer_id: customer.id })
-      session.start(created.token, created.customer_name)
-      navigate('/chat')
+      await startChat(customer, question, guided.customer, {
+        create: (id) => api.post('/api/sessions', { customer_id: id }),
+        begin: session.start,
+        open: (state) => navigate('/chat', { state }),
+      })
     } catch (e) {
       setError((e as Error).message)
       setStarting(null)
@@ -66,6 +88,15 @@ export function Picker({ wake }: { wake: Wake }) {
             {notice}
           </p>
         )}
+        {waited && (featured || !customers) && (
+          <GuidedStart
+            question={question}
+            onPick={setQuestion}
+            onStart={() => (featured ? start(featured) : setQueued(true))}
+            queued={queued}
+            disabled={starting !== null}
+          />
+        )}
         {wake.status !== 'awake' ? (
           <WakeScreen wake={wake} />
         ) : error ? (
@@ -84,7 +115,7 @@ export function Picker({ wake }: { wake: Wake }) {
           </div>
         ) : null}
         {wake.status === 'awake' && !customers && !error && <p className="muted">Loading customers…</p>}
-        {featured && (
+        {featured && !waited && (
           <section className="guided" aria-labelledby="guided">
             <h2 id="guided">Guided demo</h2>
             <p>

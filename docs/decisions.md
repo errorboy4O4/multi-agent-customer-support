@@ -628,6 +628,22 @@ D29 is reserved for the parked version 4 prompts (`feat/truthful-prompts`).
   - a keyword or classifier check for off-topic messages (rejected: a word list would refuse real support messages, and a classifier adds a model call to every turn);
   - the scope rule for Gemini too (left for the version 4 cycle: it changes a scored prompt).
 
+## D31. The wake screen offers the guided demo's questions (requested by the owner, 22 Dec 2026)
+
+- **Why:** a cold start takes 36–41 s, and the visitor could only read one line of text.
+- **Decision:**
+  - **Questions during the wait:** the wake screen shows four of the guided demo's questions. Picking one shows its text and what it demonstrates. "Ask for a person" is left out, because it would close the chat at once.
+  - **Starting:** a session is made only when the visitor presses start, because sessions count towards the caps. Start can be pressed early; the chat then opens when the server is ready.
+  - **The question is never sent for the visitor.** It starts in the message box, and only the Send button or Enter sends it.
+  - **It can't reach another customer.** It travels in the router's state, addressed to the guided customer. `startChat` attaches it only when the new session is that customer's, and the chat page checks the name again. It's removed from the history entry on arrival, so a reload or Back doesn't bring it back. Nothing is stored.
+  - **Earlier wake-up:** the app already asked `/api/health` as soon as its script ran. The page's HTML now preloads the same request, so it starts before the script has loaded. The app's first check uses that response, so it isn't an extra request.
+  - **Layout:** on phones the chat page was wider than the screen (394 px on a 375 px screen), because the one-row suggestions stretched the grid's column. The column is now fixed to the screen's width. The landing page is aligned to the top, so it doesn't jump as it grows.
+- **Tests:** still no new dependency. The rules are pure functions. The picker and the chat are also rendered once on the server through Vite, which checks what a visitor first sees. Effects, typing and layout aren't covered by automated tests; they were checked in a browser.
+- **Options considered:**
+  - opening the chat by itself when the server is ready (rejected: it would use a session the visitor didn't ask for);
+  - keeping the question in sessionStorage (rejected: it would outlive the page and could reach another customer's chat);
+  - a `preconnect` link (rejected: it only opens a connection; the server starts waking on a request).
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.

@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
@@ -12,5 +12,14 @@ export default defineConfig(({ command, mode }) => {
       if (!env[name]) throw new Error(`${name} must be set for a production build`)
     }
   }
-  return { plugins: [react()] }
+  // The first health check starts with the HTML, before the script has loaded, so a sleeping
+  // server begins to wake sooner (D31). The app's own first check then uses this same request.
+  const api = (loadEnv(mode, process.cwd(), '').VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
+  const wakeEarly: Plugin = {
+    name: 'wake-early',
+    transformIndexHtml: () => [
+      { tag: 'link', attrs: { rel: 'preload', as: 'fetch', href: `${api}/api/health`, crossorigin: 'anonymous' }, injectTo: 'head-prepend' },
+    ],
+  }
+  return { plugins: [react(), wakeEarly] }
 })

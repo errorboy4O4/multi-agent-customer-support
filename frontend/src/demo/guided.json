@@ -1,10 +1,14 @@
 {
   "customer": { "id": 2, "name": "Diya Krishnan" },
   "suggestions": [
-    { "label": "Track an order", "text": "Has my order ORD-1064 shipped yet?" },
-    { "label": "Exchange a size", "text": "Please exchange the striped polo from ORD-1022 for size L." },
-    { "label": "Ask about a refund", "text": "I want to return only the oversized tee from ORD-1002. I'm keeping the joggers." },
-    { "label": "Ask in Hinglish", "text": "Mera order ORD-1144 kab tak aayega?" },
+    { "label": "Track an order", "text": "Has my order ORD-1064 shipped yet?",
+      "about": "The orders agent looks up the order and answers from the store's records." },
+    { "label": "Exchange a size", "text": "Please exchange the striped polo from ORD-1022 for size L.",
+      "about": "The refunds agent checks the stock for that size before it books an exchange." },
+    { "label": "Ask about a refund", "text": "I want to return only the oversized tee from ORD-1002. I'm keeping the joggers.",
+      "about": "The refunds agent works out the amount and asks you first. A person has to approve every refund." },
+    { "label": "Ask in Hinglish", "text": "Mera order ORD-1144 kab tak aayega?",
+      "about": "Write in Hinglish, and the agent answers in Hinglish." },
     { "label": "Ask for a person", "text": "I'd like to speak to a human agent, please." }
   ]
 }
