@@ -608,6 +608,26 @@ Options considered:
   - replaying the stored reply for a second copy (rejected: the turn's outcome isn't stored, and the page reads the conversation anyway);
   - showing "check again" whenever the last message has no reply (rejected: after a crashed turn it would wait forever).
 
+## D30. Leaked reasoning is removed in code; the fallback model gets a scope rule (requested by the owner, 22 Dec 2026)
+
+D29 is reserved for the parked version 4 prompts (`feat/truthful-prompts`).
+
+- **Why:** demo visitors hit two problems after the launch post. Both were reproduced locally first.
+  - A reply began with the model's own reasoning ("Mild frustration … is not angry, so I don't need a handoff yet").
+  - A request for a factorial function was answered with Python code.
+- **Causes:**
+  - **Reasoning:** Gemini 3.5 Flash-Lite sometimes sends its thinking as ordinary text parts before the answer, with no `thought` flag and no thinking tokens counted. `include_thoughts` unset, false or true made no difference. `agent_step` joined every text part. The visitor's "isn't it late" closely matches the prompt's own "Mild frustration" example, and that message leaked in most tries. Groq didn't leak.
+  - **Off-topic:** no prompt says to refuse. Groq, the fallback, wrote the code; Gemini refused it.
+- **Decision:**
+  - **Reasoning:** `customer_text` drops everything up to the last text part that reads as reasoning (it talks about the customer, the instructions or the tools), plus any part that carries on its sentence. If nothing is left, the customer gets the existing fixed reply. Text beside a tool call is never saved, because the page shows any assistant text it reads mid-turn. A log line says that reasoning was withheld, never what it said.
+  - **Off-topic:** `FALLBACK_SCOPE_RULE` is added to the agent's system prompt on the fallback's request only. The router, the forced handoff and the primary's requests are unchanged.
+- **Published results:** they stand. No prompt file changed and the evals never fall back. The reasoning filter does run in evals, but it leaves every stored reply of the six published runs unchanged.
+- **Options considered:**
+  - keeping only the part with the thought signature (rejected: the signature marks the last part, and clean replies are sometimes split, so it would cut real answers);
+  - telling the model not to write reasoning (rejected as the only fix: it can't guarantee it, and it needs 6 new scored runs);
+  - a keyword or classifier check for off-topic messages (rejected: a word list would refuse real support messages, and a classifier adds a model call to every turn);
+  - the scope rule for Gemini too (left for the version 4 cycle: it changes a scored prompt).
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.

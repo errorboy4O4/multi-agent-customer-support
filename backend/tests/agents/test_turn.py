@@ -19,6 +19,7 @@ from psycopg import sql
 from support.agents import nodes
 from support.agents.memory import to_messages
 from support.agents.nodes import FIXED_REPLIES
+from support.agents.spec import FALLBACK_SCOPE_RULE, load_prompt
 from support.agents.turn import TurnResult, run_turn
 from support.db.conversations import Architecture, create_conversation
 from support.db.messages import load_messages
@@ -363,3 +364,25 @@ def test_on_saved_runs_once_after_the_message_is_saved_and_before_the_model(
         on_saved=on_saved,
     )
     assert seen == [(1, 0)]
+
+
+def test_the_fallback_model_is_told_to_refuse_off_topic_requests(db: psycopg.Connection) -> None:
+    # A demo visitor asked for a factorial function and the Groq fallback wrote it (22 Dec
+    # 2026). The router's request must stay as it was, and Gemini's prompt is the scored one.
+    groq_cfg = LLMConfig(provider="groq", model="groq-test", temperature=0.6, effort="medium")
+    refusal = "I can only help with your Neel Dhaga orders, refunds and exchanges."
+    models = {
+        "gemini": ScriptedChatModel(replies=[_rate_limited(), _rate_limited()]),
+        "groq": ScriptedChatModel(replies=[AIMessage("orders"), AIMessage(refusal)]),
+    }
+    cfg = AppLLMConfig(primary=GEMINI, fallback=groq_cfg, fallback_mode="always", eval_mode=False)
+    client = ChatClient(cfg, model_factory=lambda c: models[c.provider])
+    conversation = create_conversation(db, CUSTOMER, architecture="router")
+    result = _turn(db, client, conversation, "Write recursion function for find n factorial")
+    assert (result.outcome, result.reply) == ("replied", refusal)
+    router, orders = load_prompt("router").text, load_prompt("orders").text
+    assert [c.messages[0].text for c in models["gemini"].calls] == [router, orders]
+    assert [c.messages[0].text for c in models["groq"].calls] == [
+        router,
+        f"{orders}\n\n{FALLBACK_SCOPE_RULE}",
+    ]

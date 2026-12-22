@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from langchain_core.messages.tool import invalid_tool_call
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
@@ -57,6 +57,13 @@ def failed_generation_reply(text: str) -> AIMessage:
     return AIMessage(content="", invalid_tool_calls=calls)
 
 
+def _with_rule(messages: Sequence[BaseMessage], rule: str | None) -> Sequence[BaseMessage]:
+    """The messages with the rule at the end of the system prompt; the originals are kept."""
+    if rule is None or not messages or not isinstance(messages[0], SystemMessage):
+        return messages
+    return [SystemMessage(f"{messages[0].text}\n\n{rule}"), *messages[1:]]
+
+
 class ChatClient:
     def __init__(
         self,
@@ -76,9 +83,13 @@ class ChatClient:
         tools: Sequence[BaseTool],
         *,
         force: str | None = None,
+        fallback_rule: str | None = None,
         on_record: Callable[[CallRecord], None] | None = None,
     ) -> Reply:
         """One model call with these tools bound; `force` names the one it must call.
+
+        `fallback_rule` is added to the system prompt of the fallback's request only (D30):
+        the primary always gets the prompt the evals scored.
 
         A primary error that isn't retryable (a bad key, a bad request) raises. The
         fallback's doesn't: it is recorded as `rejected` and the primary's error is kept,
@@ -101,7 +112,12 @@ class ChatClient:
         fallback = self._cfg.fallback
         if error is not None and fallback is not None and self._may_fall_back(messages):
             message, fallback_error = self._call(
-                fallback, messages, tools, force, hand_over, record_rejections=True
+                fallback,
+                _with_rule(messages, fallback_rule),
+                tools,
+                force,
+                hand_over,
+                record_rejections=True,
             )
             if fallback_error != "rejected":
                 error = fallback_error

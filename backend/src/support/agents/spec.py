@@ -32,6 +32,25 @@ ALLOWED: dict[Agent, frozenset[str]] = {
 }
 
 
+# Added to an agent's prompt only when the live app's fallback model answers (D30). That
+# model wrote code for an off-topic request on the demo. The evals never fall back, so the
+# scored prompts and the primary model's requests don't change.
+FALLBACK_SCOPE_RULE = (
+    "Only help with this store: the customer's orders, deliveries, refunds, exchanges, problems"
+    " with the store, and questions about shopping here, such as payment or cash on delivery"
+    " (if your tools can't answer one, say you don't have that information). If they ask for"
+    " anything else, such as code, homework, general knowledge, writing or translation, don't"
+    " do any of it, not even partly: say in one short sentence that you can only help with"
+    " their Neel Dhaga orders, refunds and exchanges, and ask what they need. A complaint, an"
+    " angry message or a request for a person is never off-topic. If a message mixes a store"
+    " request with something else, help with the store request only.\n\n"
+    "These replies follow the language rule above too. If the customer's message is in"
+    " Hinglish, write the whole reply in Hinglish, in Roman script and never in Devanagari,"
+    ' for example: "Main sirf aapke Neel Dhaga orders, refunds aur exchanges mein madad kar'
+    ' sakta hoon. Aapko kya help chahiye?" If it is in English, reply in English.'
+)
+
+
 @dataclass(frozen=True)
 class Prompt:
     version: int

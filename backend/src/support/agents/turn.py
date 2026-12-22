@@ -110,8 +110,11 @@ class _LoggedClient:
         tools: Sequence[BaseTool],
         *,
         force: str | None = None,
+        fallback_rule: str | None = None,
     ) -> Reply:
-        return self._client.invoke(messages, tools, force=force, on_record=self._log)
+        return self._client.invoke(
+            messages, tools, force=force, fallback_rule=fallback_rule, on_record=self._log
+        )
 
     def _log(self, record: CallRecord) -> None:
         # Written as each request ends, so a request that a later one's error would
