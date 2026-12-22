@@ -13,6 +13,7 @@ Nodes never name a provider (D8 tightening 1): they call the ChatClient they're 
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -26,7 +27,8 @@ from langchain_core.tools import BaseTool
 
 from support.agents.failures import failed_turns, open_handoff
 from support.agents.memory import to_row
-from support.agents.spec import ALLOWED, load_prompt
+from support.agents.reply_text import customer_text
+from support.agents.spec import ALLOWED, FALLBACK_SCOPE_RULE, load_prompt
 from support.db.messages import Agent, append_message
 from support.tools.context import ToolContext
 from support.tools.dispatch import run_tool
@@ -34,6 +36,8 @@ from support.tools.schemas import HandoffReason, as_langchain_tools
 
 if TYPE_CHECKING:
     from support.llm.client import Reply
+
+logger = logging.getLogger(__name__)
 
 # Decision 4: at most 6 model calls per agent per customer turn; LangGraph's recursion
 # limit is a backstop for a bug in the graph's edges.
@@ -94,6 +98,7 @@ class ModelClient(Protocol):
         tools: Sequence[BaseTool],
         *,
         force: str | None = None,
+        fallback_rule: str | None = None,
     ) -> Reply: ...
 
 
@@ -167,7 +172,9 @@ def agent_step(deps: TurnDeps, state: TurnState, agent: Specialist) -> dict[str,
         return _finish(deps, state, agent, "step_limit", FIXED_REPLIES["step_limit"])
     tools = [] if handed_off else as_langchain_tools(ALLOWED[agent])
     prompt = SystemMessage(load_prompt(agent).text)
-    result = deps.client.invoke([prompt, *state["messages"]], tools)
+    result = deps.client.invoke(
+        [prompt, *state["messages"]], tools, fallback_rule=FALLBACK_SCOPE_RULE
+    )
     counted: dict[str, Any] = {"agent": agent, "model_calls": calls + 1}
     message = result.message
     if message is None:
@@ -177,7 +184,9 @@ def agent_step(deps: TurnDeps, state: TurnState, agent: Specialist) -> dict[str,
             deps, state, agent, "provider_error", FIXED_REPLIES["provider_error"]
         )
     if handed_off or not (message.tool_calls or message.invalid_tool_calls):
-        text = message.text.strip()
+        text = customer_text(message).strip()
+        if text != message.text.strip():
+            logger.warning("reasoning withheld from a reply by %s", agent)  # never the text
         if handed_off:
             return counted | _finish(
                 deps, state, agent, "handoff", text or _handoff_reply(deps, "handoff")
@@ -302,7 +311,8 @@ def _save_calls(
     arguments go to run_tool, which logs them. The row keeps the invalid calls as received
     (M1 review item 2); the kept message drops them, so no provider sees an ID-less call.
     The reply is copied, not rebuilt, so provider data such as Gemini's thought signatures
-    stays with it.
+    stays with it. Text beside the calls is dropped: it isn't a reply, it can be leaked
+    reasoning (D30), and the chat page shows any assistant text it reads mid-turn.
     """
     calls: list[Any] = []
     raw: list[tuple[str, Any, Any, str]] = []
@@ -319,6 +329,8 @@ def _save_calls(
         calls.append(tool_call(name=shown, args={}, id=call_id))
         raw.append((call_id, name, c.get("args"), shown))
     kept = reply.model_copy(update={"tool_calls": calls, "invalid_tool_calls": []})
+    if kept.text:
+        kept = kept.model_copy(update={"content": ""})
     logged = kept.model_copy(update={"invalid_tool_calls": reply.invalid_tool_calls})
     message_id = _save(deps, logged, agent)
     return kept, [PendingCall(i, n, a, s, message_id) for i, n, a, s in raw]

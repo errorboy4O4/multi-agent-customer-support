@@ -197,3 +197,21 @@ def test_models_are_built_once_per_provider() -> None:
     chat.invoke(MESSAGES, TOOLS)
     chat.invoke(MESSAGES, TOOLS)
     assert built == ["gemini"]
+
+
+def test_fallback_rule_reaches_only_the_fallback() -> None:
+    # The primary runs the scored prompt word for word; only the unscored model gets the rule.
+    chat, gemini, groq_model = client(cfg(), [rate_limited()], [AIMessage("ok")])
+    chat.invoke(MESSAGES, TOOLS, fallback_rule="Only the store.")
+    assert gemini.calls[0].messages == MESSAGES
+    sent = groq_model.calls[0].messages
+    assert sent[0].text == "You help.\n\nOnly the store."
+    assert sent[1:] == MESSAGES[1:]
+    assert MESSAGES[0].text == "You help."  # the caller's messages are untouched
+
+
+def test_no_fallback_rule_sends_the_same_messages() -> None:
+    # The router and the forced handoff pass none: the router must answer with one label.
+    chat, _, groq_model = client(cfg(), [rate_limited()], [AIMessage("orders")])
+    chat.invoke(MESSAGES, [])
+    assert groq_model.calls[0].messages == MESSAGES

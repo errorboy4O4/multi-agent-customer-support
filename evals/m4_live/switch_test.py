@@ -65,9 +65,10 @@ class SwitchClient:
         tools: Sequence[BaseTool],
         *,
         force: str | None = None,
+        fallback_rule: str | None = None,
     ) -> Reply:
         i = 0 if not self.calls else 1
-        reply = self._clients[i].invoke(messages, tools, force=force)
+        reply = self._clients[i].invoke(messages, tools, force=force, fallback_rule=fallback_rule)
         self.calls.append((self._names[i], reply))
         return reply
 
