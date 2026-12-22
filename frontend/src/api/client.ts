@@ -3,6 +3,7 @@
 import type { components, paths } from './schema'
 
 export type Customer = components['schemas']['Customer']
+export type ChatMessage = components['schemas']['ChatMessage']
 export type HistoryMessage = components['schemas']['HistoryMessage']
 export type Refund = components['schemas']['Refund']
 export type Handoff = components['schemas']['Handoff']

@@ -2,54 +2,120 @@
 // no React, no DOM, no network (D12 has no component tests; D27).
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { customerCount, failure, wasSaved, type Line } from './outbox.ts'
+import { attempt, failure, replyState, type Conversation, type Line } from './outbox.ts'
 
-const history: Line[] = [
-  { role: 'customer', text: 'Where is ORD-1064?' },
-  { role: 'agent', text: 'It has shipped.' },
-]
+const said = (id: string, text: string): Line => ({ role: 'customer', text, message_id: id })
+const reply = (text: string): Line => ({ role: 'agent', text, message_id: null })
+const network = Object.assign(new Error("Can't reach the demo server."), { status: 0 })
+const refused = (status: number, message: string) => Object.assign(new Error(message), { status })
 
-test('a refused message was never saved and can be retried', () => {
-  for (const status of [409, 429]) {
-    const f = failure(status, 'Server words.')
-    assert.equal(f.saved, 'no')
-    assert.equal(f.retry, true)
-    assert.equal(f.problem, 'Server words.')
+// A stand-in for the API: it saves a message once per ID, as customer.py does.
+function server() {
+  const messages: Line[] = []
+  const posts: string[] = []
+  const save = (id: string, text: string) => {
+    if (messages.some((m) => m.message_id === id)) throw refused(409, 'Already received.')
+    messages.push(said(id, text), reply(`Answer to ${text}`))
   }
+  return {
+    messages,
+    posts,
+    save,
+    read: async (): Promise<Conversation> => ({ messages: [...messages], answering: false }),
+    post: async (m: { id: string; text: string }) => {
+      posts.push(m.id)
+      save(m.id, m.text)
+      return `Answer to ${m.text}`
+    },
+  }
+}
+
+test('a message that arrives after the first check is not sent again by Retry', async () => {
+  // The re-review's sequence: send, connection fails, the check finds nothing, the original
+  // arrives, the customer clicks Retry.
+  const api = server()
+  const mine = { id: 'a', text: 'yes' }
+  const lost = { read: api.read, post: async () => Promise.reject(network) }
+  const first = await attempt(mine, lost, false)
+  assert.equal(first.kind, 'unsent')
+  api.save(mine.id, mine.text) // the original reaches the server only now
+  const second = await attempt(mine, api, true)
+  assert.equal(second.kind, 'saved')
+  assert.deepEqual(api.posts, []) // Retry read the conversation and sent nothing
+  assert.equal(api.messages.filter((m) => m.role === 'customer').length, 1)
+})
+
+test('a message that arrives between the check and the resend is still saved once', async () => {
+  const api = server()
+  const mine = { id: 'a', text: 'yes' }
+  const race = {
+    read: api.read,
+    post: async (m: typeof mine) => {
+      if (api.posts.length === 0) api.save(m.id, m.text) // the original wins the race
+      return api.post(m)
+    },
+  }
+  const result = await attempt(mine, race, true)
+  assert.equal(result.kind, 'saved')
+  assert.deepEqual(api.posts, ['a']) // resent under the same ID, so the server refused it
+  assert.equal(api.messages.filter((m) => m.role === 'customer').length, 1)
+})
+
+test('a message that never arrived is sent by Retry', async () => {
+  const api = server()
+  const result = await attempt({ id: 'a', text: 'yes' }, api, true)
+  assert.deepEqual(result, { kind: 'answered', answer: 'Answer to yes' })
+})
+
+test('an earlier message with the same words is not this one', async () => {
+  const api = server()
+  api.save('earlier', 'yes')
+  const result = await attempt({ id: 'a', text: 'yes' }, api, true)
+  assert.equal(result.kind, 'answered')
+})
+
+test('Retry sends nothing while the conversation cannot be read', async () => {
+  const api = server()
+  const offline = { post: api.post, read: async () => Promise.reject(network) }
+  const result = await attempt({ id: 'a', text: 'yes' }, offline, true)
+  assert.deepEqual([result.kind, result.kind === 'unsent' && result.unconfirmed], ['unsent', true])
+  assert.deepEqual(api.posts, [])
+})
+
+test('a lost session is passed on, not turned into an unsent message', async () => {
+  const gone = { read: async () => Promise.reject(refused(401, 'x')), post: async () => Promise.reject(refused(401, 'x')) }
+  await assert.rejects(attempt({ id: 'a', text: 'yes' }, gone, false), { status: 401 })
+  await assert.rejects(attempt({ id: 'a', text: 'yes' }, gone, true), { status: 401 })
+})
+
+test('a message over a cap was never saved and can be retried', () => {
+  assert.deepEqual(failure(429, 'Server words.'), { saved: 'no', retry: true, problem: 'Server words.' })
 })
 
 test('a message the API rejects as invalid is kept, but retrying the same text would fail again', () => {
-  const f = failure(422, "Value error, the message is blank", 'value_error')
+  const f = failure(422, 'Value error, the message is blank', 'value_error')
   assert.deepEqual([f.saved, f.retry, f.problem], ['no', false, 'The message is blank.'])
   assert.equal(failure(422, 'x', 'string_too_long').problem, 'Messages can be up to 1,000 characters.')
 })
 
-test('no answer or a server error leaves delivery unknown, so it must be checked before a resend', () => {
-  for (const status of [0, 500, 502, 503]) {
+test('no answer, a server error or a 409 leaves delivery unknown', () => {
+  for (const status of [0, 409, 500, 502, 503]) {
     const f = failure(status, 'whatever')
     assert.equal(f.saved, 'unknown', `status ${status}`)
     assert.equal(f.retry, true)
   }
 })
 
-test('customerCount counts only the customer side', () => {
-  assert.equal(customerCount(history), 1)
-  assert.equal(customerCount([]), 0)
+test('a loaded conversation that ends with the customer shows whether a reply is coming', () => {
+  // What a refresh shows: the same state the page had before it.
+  const waiting = [said('a', 'Where is ORD-1064?')]
+  assert.equal(replyState({ messages: waiting, answering: true }), 'coming')
+  assert.equal(replyState({ messages: waiting, answering: false }), 'missing')
 })
 
-test('wasSaved: the message is in the conversation after the ones counted before sending', () => {
-  const after: Line[] = [...history, { role: 'customer', text: 'Can I return ORD-1002?' }]
-  assert.equal(wasSaved(after, 'Can I return ORD-1002?', 1), true)
-  assert.equal(wasSaved(after, '  Can I return ORD-1002?\n', 1), true) // spacing doesn't matter
-})
-
-test('wasSaved: an earlier message with the same words is not this one', () => {
-  // "yes" sent twice: the first one is in the history, the second never arrived.
-  const earlier: Line[] = [...history, { role: 'customer', text: 'yes' }, { role: 'agent', text: 'Submitted.' }]
-  assert.equal(wasSaved(earlier, 'yes', 2), false)
-  assert.equal(wasSaved(history, 'Where is ORD-1064?', 1), false)
-})
-
-test('wasSaved: nothing new in the conversation means it did not arrive', () => {
-  assert.equal(wasSaved(history, 'Can I return ORD-1002?', 1), false)
+test('an answered or empty conversation is not waiting for a reply', () => {
+  assert.equal(replyState({ messages: [], answering: false }), null)
+  assert.equal(replyState({ messages: [said('a', 'Hi'), reply('Hello')], answering: false }), null)
+  // The turn's last statements run after its reply is saved, so the lock can still be held.
+  assert.equal(replyState({ messages: [said('a', 'Hi'), reply('Hello')], answering: true }), null)
 })

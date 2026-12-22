@@ -122,4 +122,4 @@ def transcript(conversation_id: int, conn: Conn) -> Transcript:
     ).fetchone()
     if row is None:
         raise HTTPException(404, NO_CONVERSATION)
-    return Transcript(customer_name=row[0], messages=visible_messages(conn, conversation_id))
+    return Transcript(customer_name=row[0], messages=[*visible_messages(conn, conversation_id)])

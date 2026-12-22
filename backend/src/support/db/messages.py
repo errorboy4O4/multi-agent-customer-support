@@ -7,6 +7,7 @@ nothing here loads LangChain.
 
 from dataclasses import dataclass
 from typing import Any, Literal, cast
+from uuid import UUID
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -27,6 +28,7 @@ class MessageRow:
     tool_call_id: str | None = None  # tool rows only: the call this result answers
     tool_name: str | None = None
     agent: Agent | None = None  # None for the customer's messages
+    client_message_id: UUID | None = None  # the chat page's ID for a customer message (D28)
 
 
 def append_message(conn: psycopg.Connection, conversation_id: int, row: MessageRow) -> int:
@@ -38,9 +40,9 @@ def append_message(conn: psycopg.Connection, conversation_id: int, row: MessageR
     """
     found = conn.execute(
         "INSERT INTO log.messages (conversation_id, seq, role, content, tool_calls,"
-        " tool_call_id, tool_name, agent)"
+        " tool_call_id, tool_name, agent, client_message_id)"
         " SELECT %(conversation)s, coalesce(max(seq), 0) + 1, %(role)s, %(content)s,"
-        " %(tool_calls)s, %(tool_call_id)s, %(tool_name)s, %(agent)s"
+        " %(tool_calls)s, %(tool_call_id)s, %(tool_name)s, %(agent)s, %(client_message_id)s"
         " FROM log.messages WHERE conversation_id = %(conversation)s"
         " RETURNING id",
         {
@@ -51,6 +53,7 @@ def append_message(conn: psycopg.Connection, conversation_id: int, row: MessageR
             "tool_call_id": row.tool_call_id,
             "tool_name": row.tool_name,
             "agent": row.agent,
+            "client_message_id": row.client_message_id,
         },
     ).fetchone()
     assert found is not None
@@ -60,11 +63,20 @@ def append_message(conn: psycopg.Connection, conversation_id: int, row: MessageR
 def load_messages(conn: psycopg.Connection, conversation_id: int) -> list[MessageRow]:
     """Every row of the conversation, in `seq` order."""
     rows = conn.execute(
-        "SELECT role, content, tool_calls, tool_call_id, tool_name, agent FROM log.messages"
-        " WHERE conversation_id = %s ORDER BY seq",
+        "SELECT role, content, tool_calls, tool_call_id, tool_name, agent, client_message_id"
+        " FROM log.messages WHERE conversation_id = %s ORDER BY seq",
         (conversation_id,),
     ).fetchall()
     return [MessageRow(*row) for row in rows]  # the CHECKs limit role and agent
+
+
+def message_received(conn: psycopg.Connection, conversation_id: int, message_id: UUID) -> bool:
+    """True if the conversation already holds the customer message with this ID (D28)."""
+    row = conn.execute(
+        "SELECT 1 FROM log.messages WHERE conversation_id = %s AND client_message_id = %s",
+        (conversation_id, message_id),
+    ).fetchone()
+    return row is not None
 
 
 def conversation_info(

@@ -3,6 +3,7 @@ generated from these (decision 11)."""
 
 from datetime import datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -50,6 +51,9 @@ class StaffMe(BaseModel):
 
 class ChatRequest(_Request):
     text: Annotated[str, Field(max_length=MAX_MESSAGE_LENGTH)]
+    # Made once per message by the page and sent again with every resend (D28). Optional, so
+    # a tab opened before a deploy still works.
+    message_id: UUID | None = None
 
     @field_validator("text")
     @classmethod
@@ -78,8 +82,13 @@ class HistoryMessage(BaseModel):
     text: str
 
 
+class ChatMessage(HistoryMessage):
+    message_id: UUID | None  # the page's own ID for a customer message (D28)
+
+
 class History(BaseModel):
-    messages: list[HistoryMessage]
+    messages: list[ChatMessage]
+    answering: bool  # a turn is running now, so a reply is still coming (D28)
     handoff_id: str | None
     closed: bool
 

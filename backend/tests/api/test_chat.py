@@ -175,11 +175,12 @@ def test_history_shows_each_turns_last_reply(api: TestClient, model: ScriptedCha
     _say(api, headers, "Thanks")
     assert api.get("/api/chat", headers=headers).json() == {
         "messages": [
-            {"role": "customer", "text": "Where is ORD-1001?"},
-            {"role": "agent", "text": "It's on its way."},
-            {"role": "customer", "text": "Thanks"},
-            {"role": "agent", "text": "Anything else?"},
+            {"role": "customer", "text": "Where is ORD-1001?", "message_id": None},
+            {"role": "agent", "text": "It's on its way.", "message_id": None},
+            {"role": "customer", "text": "Thanks", "message_id": None},
+            {"role": "agent", "text": "Anything else?", "message_id": None},
         ],
+        "answering": False,
         "handoff_id": None,
         "closed": False,
     }

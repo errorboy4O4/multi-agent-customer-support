@@ -587,6 +587,27 @@ Options considered:
   - putting a failed message back in the box (rejected: that is how the review lost it);
   - Vitest or a component-test library (rejected: a new dependency, and D12 has no component tests).
 
+## D28. One ID per message, a waiting note that survives a refresh, truthful handoff text (requested by the owner, 22 Dec 2026)
+
+- **Why:** a re-review of the live demo after D27 found three problems. Each was reproduced or confirmed in the code first.
+  - Retry could still send a message twice. After a failed send the page read the conversation once; if the message wasn't there yet, Retry sent it again without looking. If the original had arrived meanwhile, it was saved and answered twice. D27's "a saved message is never sent twice" was wrong for that case. No second refund was possible (D10 rule a).
+  - A refresh dropped the "Check again" note while a reply was still being written.
+  - The fixed handoff replies promised that a person would follow up, which staff can't do.
+- **Decision:**
+  - **Message ID:**
+    - the page makes a UUID when the customer sends, and every resend carries the same one;
+    - the server saves it with the message (migration 010) and refuses a second copy with a 409. It checks under the turn lock and before the caps, so a resend of a saved message never counts and never reads as "limit reached". A unique index on the conversation and the ID is the backstop;
+    - Retry also reads the conversation first, and matches by ID instead of by words and position;
+    - the ID is optional, so a tab opened before a deploy still works, without the protection.
+  - **Waiting note:** `GET /api/chat` also says whether a turn is running (`answering`, read from the turn lock without taking it). Every load that ends with the customer's message shows "check again" while one is, and "it didn't get a reply, please ask again" if the turn stopped without one.
+  - **Handoff text:** the three fixed replies say the conversation went to the support team for review, give the reference, and say the demo ends there. The closed chat says staff can't reply. They are code strings: no prompt changed, and the evals check these replies only for the reference, which they still give.
+- **Not changed:** the prompts still tell the model to say "a person will take it from here" when it calls `create_handoff` itself. Changing that needs 6 new scored runs.
+- **Options considered:**
+  - only reading the conversation again before a resend (rejected: the original can still arrive after that read, or after the resend);
+  - matching on the same text within a time window (rejected: "yes" twice can be two real answers);
+  - replaying the stored reply for a second copy (rejected: the turn's outcome isn't stored, and the page reads the conversation anyway);
+  - showing "check again" whenever the last message has no reply (rejected: after a crashed turn it would wait forever).
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.

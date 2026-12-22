@@ -1,7 +1,8 @@
 """The visitor's routes: health, the picker, sessions and chat (M6 plan, Task 2).
 
-POST /chat checks, in order: the token, the text, the turn lock, then the caps (counted
-under the lock, so two messages at once can't both pass at the last one).
+POST /chat checks, in order: the token, the text, the turn lock, the message's ID (a resend
+of a saved message is refused, D28), then the caps (counted under the lock, so two messages
+at once can't both pass at the last one).
 Nothing is saved and no model runs until all of them pass.
 """
 
@@ -16,12 +17,12 @@ from support.agents.turn import run_turn
 from support.api.address import visitor_address
 from support.api.deps import Client, Conn, CurrentSession, Settings
 from support.api.models import (
+    ChatMessage,
     ChatRequest,
     ChatResponse,
     Customer,
     Health,
     History,
-    HistoryMessage,
     SessionRequest,
     SessionResponse,
 )
@@ -33,7 +34,7 @@ from support.api.quota import (
     unlock_message_caps,
 )
 from support.api.sessions import start_session
-from support.db.messages import load_messages
+from support.db.messages import load_messages, message_received
 from support.obs.diagnostic import proxy_diagnostic_line
 from support.seed.build import STORE_NOW
 
@@ -44,6 +45,7 @@ router = APIRouter()
 TURN_LOCK = 6
 NO_CUSTOMER = "No such customer."
 STILL_ANSWERING = "Still answering your last message. Wait for the reply, then send again."
+ALREADY_RECEIVED = "This message already reached us."
 LIMIT_REACHED = "Demo limit reached, try again tomorrow."
 
 
@@ -113,23 +115,31 @@ def new_session(
 @router.get("/chat", responses={401: {"description": "Unknown session"}})
 def history(session: CurrentSession, conn: Conn) -> History:
     _, conversation_id = session
+    # Asked before and after the messages are read: a turn that ends or starts in between
+    # must not look like a message nobody is answering.
+    answering = _turn_running(conn, conversation_id)
+    messages = visible_messages(conn, conversation_id)
+    answering = answering or _turn_running(conn, conversation_id)
     handoff = open_handoff(conn, conversation_id)
     return History(
-        messages=visible_messages(conn, conversation_id),
+        messages=messages,
+        answering=answering,
         handoff_id=handoff,
         closed=handoff is not None,
     )
 
 
-def visible_messages(conn: psycopg.Connection, conversation_id: int) -> list[HistoryMessage]:
+def visible_messages(conn: psycopg.Connection, conversation_id: int) -> list[ChatMessage]:
     """Each turn's customer message and its last reply with text, the rule the grader uses.
     Tool rows, the router's label and a reply's earlier drafts are not shown."""
-    messages: list[HistoryMessage] = []
+    messages: list[ChatMessage] = []
     for row in load_messages(conn, conversation_id):
         if row.role == "user":
-            messages.append(HistoryMessage(role="customer", text=row.content))
+            messages.append(
+                ChatMessage(role="customer", text=row.content, message_id=row.client_message_id)
+            )
         elif row.role == "assistant" and row.content.strip() and messages:
-            reply = HistoryMessage(role="agent", text=row.content)
+            reply = ChatMessage(role="agent", text=row.content, message_id=None)
             if messages[-1].role == "agent":
                 messages[-1] = reply
             else:
@@ -141,7 +151,7 @@ def visible_messages(conn: psycopg.Connection, conversation_id: int) -> list[His
     "/chat",
     responses={
         401: {"description": "Unknown session"},
-        409: {"description": STILL_ANSWERING},
+        409: {"description": f"{STILL_ANSWERING} Or: {ALREADY_RECEIVED}"},
         429: {"description": LIMIT_REACHED},
     },
 )
@@ -168,6 +178,10 @@ def chat(
             unlock_message_caps(conn)
 
     try:
+        # Under the turn lock, so the first copy is either saved or not here yet. Before the
+        # caps: a message that was taken isn't refused for a limit when it's resent.
+        if body.message_id and message_received(conn, conversation_id, body.message_id):
+            raise HTTPException(409, ALREADY_RECEIVED)
         lock_message_caps(conn)
         held = True
         if _over_a_cap(conn, conversation_id, settings):
@@ -183,6 +197,7 @@ def chat(
                 text=body.text,
                 now=STORE_NOW,
                 on_saved=release,
+                client_message_id=body.message_id,
             )
             reply, outcome = result.reply, result.outcome
         except Exception as exc:
@@ -218,6 +233,18 @@ def _try_lock(conn: psycopg.Connection, conversation_id: int) -> bool:
     connection: if the process dies, the connection closes and the lock goes with it."""
     row = conn.execute(
         "SELECT pg_try_advisory_lock(%s::int, %s::int)", (TURN_LOCK, conversation_id)
+    ).fetchone()
+    return bool(row and row[0])
+
+
+def _turn_running(conn: psycopg.Connection, conversation_id: int) -> bool:
+    """Whether some request holds this conversation's turn lock. It only looks: taking the
+    lock to find out could make a message sent at that moment fail with a 409."""
+    row = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted"
+        " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+        " AND classid = %s::int::oid AND objid = %s::int::oid AND objsubid = 2)",
+        (TURN_LOCK, conversation_id),
     ).fetchone()
     return bool(row and row[0])
 
