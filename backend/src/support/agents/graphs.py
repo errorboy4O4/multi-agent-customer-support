@@ -46,7 +46,7 @@ def build_graph(architecture: Architecture, deps: TurnDeps) -> CompiledStateGrap
         graph.add_node(agent, _agent(deps, agent))
         graph.add_conditional_edges(agent, lambda s: _end_or(s, "tools"), ["tools", END])
     graph.add_node("tools", _bind(run_tools, deps))
-    graph.add_conditional_edges("tools", _back_to_agent, list(specialists))
+    graph.add_conditional_edges("tools", _back_to_agent, [*specialists, END])
 
     if architecture == "router":
         graph.add_node("router", _bind(router_step, deps))
@@ -75,6 +75,8 @@ def _end_or(state: TurnState, then: str) -> str:
 
 
 def _back_to_agent(state: TurnState) -> str:
+    if state["reply"] is not None:  # code asked the customer to confirm (D33)
+        return END
     agent = state["agent"]
     assert agent is not None, "tools run only after an agent step"
     return agent

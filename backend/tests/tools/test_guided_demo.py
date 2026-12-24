@@ -14,6 +14,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from fakes import said_yes
 
 from support.db.conversations import create_conversation
 from support.seed.build import STORE_NOW
@@ -36,7 +37,9 @@ TEXTS: list[str] = [s["text"] for s in DEMO["suggestions"]]
 
 
 def _ctx(db: psycopg.Connection) -> ToolContext:
-    return ToolContext(db, CUSTOMER, create_conversation(db, CUSTOMER), turn=1, now=STORE_NOW)
+    return ToolContext(
+        db, CUSTOMER, create_conversation(db, CUSTOMER), turn=1, now=STORE_NOW, agreed=said_yes
+    )
 
 
 def _in_transaction(db: psycopg.Connection, tool: Any, *args: Any) -> Any:

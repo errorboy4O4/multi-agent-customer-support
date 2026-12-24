@@ -12,6 +12,7 @@ from typing import Any, Literal
 import psycopg
 
 from support.auth.tokens import new_token, token_hash
+from support.tools.consent import Action, customer_agreed
 
 # A tool takes the context, then its validated arguments by keyword, and returns a dict
 # that can be stored as JSON.
@@ -47,6 +48,9 @@ class ToolContext:
     conversation_id: int
     turn: int
     now: datetime  # the store clock: every store timestamp a tool writes (M3 decision 1)
+    # Whether the customer agreed to a refund or an exchange (D33). Only tests of what happens
+    # after a yes replace it.
+    agreed: Callable[[psycopg.Connection, int, int, Action], bool] = customer_agreed
 
     def __post_init__(self) -> None:
         _require_aware(self.now)

@@ -60,3 +60,8 @@ class ScriptedChatModel(BaseChatModel):
         if isinstance(reply, BaseException):
             raise reply
         return ChatResult(generations=[ChatGeneration(message=reply)])
+
+
+def said_yes(*_: object) -> bool:
+    """For ToolContext.agreed, in tests of what happens once the customer has agreed (D33)."""
+    return True

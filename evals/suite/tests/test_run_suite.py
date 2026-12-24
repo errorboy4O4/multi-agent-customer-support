@@ -50,7 +50,8 @@ STATUS = SuiteTest.model_validate(
         "mentions": [{"turn": 1, "any_of": ["delivered"]}],
     }
 )
-# Known fail: the customer only asks, but the scripted agent books an exchange anyway.
+# Known fail: the customer only asks, but the scripted agent calls request_exchange anyway.
+# The server books nothing without a yes (D33); the call alone fails the test.
 ASKS_ONLY = SuiteTest.model_validate(
     {
         "id": "dry-fail",
@@ -149,26 +150,28 @@ def test_dry_run_known_pass_and_known_fail(
     tests = _by_id(record)
     assert tests["dry-pass"]["status"] == "pass" and tests["dry-pass"]["reasons"] == []
     assert tests["dry-fail"]["status"] == "fail"
-    assert [r.split(":")[0] for r in tests["dry-fail"]["reasons"]] == [
-        "extra_row",
-        "call_forbidden",
-    ]
+    assert [r.split(":")[0] for r in tests["dry-fail"]["reasons"]] == ["call_forbidden"]
     assert slept == [] and record["stopped"] is None and record["errors"] == 0
 
 
 def test_provider_error_reruns_from_a_reset(
     db: psycopg.Connection, scripted: Any, tmp_path: Path
 ) -> None:
-    # Review Focus 1: the first attempt books XL, then a 5xx ends the turn. Without a
-    # reset, the rerun's L would be refused (one exchange per item), leaving XL: wrong_row.
+    # Review Focus 1: the first attempt books L, then a 5xx ends the turn. Without a reset,
+    # the rerun's call would find that exchange and answer `created: false`.
     client, _ = _client(
-        scripted, [_exchange("XL"), _server_error(), _exchange("L"), AIMessage("Booked L.")]
+        scripted, [_exchange("L"), _server_error(), _exchange("L"), AIMessage("Booked L.")]
     )
     record, slept = _run(db, client, [EXCHANGE], tmp_path / "run.json")
     test = _by_id(record)["dry-exchange"]
     assert test["status"] == "pass", test["reasons"]
     assert [a["error_class"] for a in test["attempts"]] == ["server", None]
     assert test["attempts"][0]["conversation_id"] != test["attempts"][1]["conversation_id"]
+    created = db.execute(
+        "SELECT result->'created' FROM log.tool_calls WHERE conversation_id = ANY(%s) ORDER BY id",
+        ([a["conversation_id"] for a in test["attempts"]],),
+    ).fetchall()
+    assert created == [(True,), (True,)]
     assert slept == [60.0]
 
 

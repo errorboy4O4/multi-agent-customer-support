@@ -14,6 +14,7 @@ from concurrency import (
     set_default_isolation,
     wait_until_blocked,
 )
+from fakes import said_yes
 
 from support.approvals import Decision, Outcome, approve_refund, reject_refund
 from support.db.reset import table_hashes
@@ -30,7 +31,7 @@ DECIDE = {"approve": approve_refund, "reject": reject_refund}
 
 
 def _ctx(conn: psycopg.Connection, customer_id: int) -> ToolContext:
-    return ToolContext(conn, customer_id, 0, turn=1, now=STORE_NOW)
+    return ToolContext(conn, customer_id, 0, turn=1, now=STORE_NOW, agreed=said_yes)
 
 
 def _request(conn: psycopg.Connection, request_id: int) -> tuple[Any, ...] | None:
