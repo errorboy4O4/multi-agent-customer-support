@@ -156,15 +156,16 @@ def test_tool_calls_run_in_order_one_at_a_time(
     _replies_match_calls(to_messages(load_messages(db2, deps.conversation_id)))
 
 
+@pytest.mark.parametrize("first_id", ["same", "call-1-1-1", "call-1-1-2", "invalid-1-1-0"])
 def test_invalid_and_duplicate_ids_get_their_own_replies(
-    db: psycopg.Connection, db2: psycopg.Connection
+    db: psycopg.Connection, db2: psycopg.Connection, first_id: str
 ) -> None:
     raw_args = '{"order_id": "ORD-1001"'  # cut off: not JSON
     reply = AIMessage(
         content="",
         tool_calls=[
-            tool_call(name="get_order", args={"order_id": "ORD-9998"}, id="same"),
-            tool_call(name="get_order", args={"order_id": "ORD-9997"}, id="same"),
+            tool_call(name="get_order", args={"order_id": "ORD-9998"}, id=first_id),
+            tool_call(name="get_order", args={"order_id": "ORD-9997"}, id=first_id),
             tool_call(name="list_my_orders", args={}, id=None),
         ],
         invalid_tool_calls=[invalid_tool_call(name="get_order", args=raw_args, id=None, error="x")],
@@ -174,7 +175,7 @@ def test_invalid_and_duplicate_ids_get_their_own_replies(
     kept = state["messages"][1]
     assert isinstance(kept, AIMessage)
     ids = [c["id"] for c in kept.tool_calls]
-    assert ids[0] == "same"  # a usable ID is kept as the provider sent it
+    assert ids[0] == first_id  # a usable ID is kept as the provider sent it
     assert len(ids) == 4 and len(set(ids)) == 4 and None not in ids
     tools = [m for m in state["messages"] if isinstance(m, ToolMessage)]
     assert [t.tool_call_id for t in tools] == ids
@@ -425,8 +426,9 @@ def test_groq_named_failure_is_an_invalid_call(
 
 
 def test_fixed_replies_are_the_approved_wording() -> None:
-    # Approved by the owner on 7 Dec 2026 (M4 plan, Task 3 Step 3). The handoff replies
-    # promise no reply and no contact, because v1 staff can do neither (D28).
+    # Original wording approved on 7 Dec 2026 (M4 plan, Task 3 Step 3). The handoff replies
+    # promise no reply and no contact, because v1 staff can do neither (D28). "scope" came
+    # with D32.
     assert FIXED_REPLIES == {
         "handoff": "I've passed this to our support team for review (reference {handoff_id})."
         " This demo ends at the handoff: no one will reply or get in touch.",
@@ -440,6 +442,7 @@ def test_fixed_replies_are_the_approved_wording() -> None:
         " person.",
         "provider_error": "Sorry, something went wrong on our side. Please try again in a minute.",
         "empty": "Sorry, I don't have an answer for that. Could you ask again in a different way?",
+        "scope": "I can only help with Neel Dhaga orders, refunds and exchanges. What do you need?",
     }
 
 

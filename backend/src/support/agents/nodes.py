@@ -27,7 +27,7 @@ from langchain_core.tools import BaseTool
 
 from support.agents.failures import failed_turns, open_handoff
 from support.agents.memory import to_row
-from support.agents.reply_text import customer_text
+from support.agents.reply_text import contains_code, customer_text
 from support.agents.spec import ALLOWED, FALLBACK_SCOPE_RULE, load_prompt
 from support.db.messages import Agent, append_message
 from support.tools.context import ToolContext
@@ -65,6 +65,7 @@ FIXED_REPLIES: dict[str, str] = {
     "step_limit": "Sorry, I couldn't finish that. Please try again, or ask to talk to a person.",
     "provider_error": "Sorry, something went wrong on our side. Please try again in a minute.",
     "empty": "Sorry, I don't have an answer for that. Could you ask again in a different way?",
+    "scope": "I can only help with Neel Dhaga orders, refunds and exchanges. What do you need?",
 }
 
 
@@ -187,6 +188,9 @@ def agent_step(deps: TurnDeps, state: TurnState, agent: Specialist) -> dict[str,
         text = customer_text(message).strip()
         if text != message.text.strip():
             logger.warning("reasoning withheld from a reply by %s", agent)  # never the text
+        if contains_code(text):
+            logger.warning("code withheld from a reply by %s", agent)
+            text = "" if handed_off else FIXED_REPLIES["scope"]
         if handed_off:
             return counted | _finish(
                 deps, state, agent, "handoff", text or _handoff_reply(deps, "handoff")
@@ -317,13 +321,20 @@ def _save_calls(
     calls: list[Any] = []
     raw: list[tuple[str, Any, Any, str]] = []
     used: set[str] = set()
+    provided = {c["id"] for c in reply.tool_calls}
+
+    def generated(call_id: str) -> str:
+        while call_id in provided:  # the provider's own ID, here or in a later call
+            call_id += "-x"
+        return call_id
+
     for i, c in enumerate(reply.tool_calls):
-        call_id = c["id"] if c["id"] and c["id"] not in used else f"call-{tag}-{i}"
+        call_id = c["id"] if c["id"] and c["id"] not in used else generated(f"call-{tag}-{i}")
         used.add(call_id)
         calls.append(tool_call(name=c["name"], args=c["args"], id=call_id))
         raw.append((call_id, c["name"], c["args"], c["name"]))
     for i, c in enumerate(reply.invalid_tool_calls):
-        call_id = f"invalid-{tag}-{i}"
+        call_id = generated(f"invalid-{tag}-{i}")
         name = c.get("name")
         shown = name if isinstance(name, str) and name else "unknown_tool"
         calls.append(tool_call(name=shown, args={}, id=call_id))

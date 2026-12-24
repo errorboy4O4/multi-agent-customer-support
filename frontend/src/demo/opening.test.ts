@@ -18,6 +18,7 @@ function recorder(names: Record<number, string>) {
   return {
     calls,
     steps: {
+      signal: new AbortController().signal,
       create: async (id: number) => {
         calls.push(['create', id])
         return { token: 'token', customer_name: names[id] }
@@ -55,6 +56,15 @@ test('a failed session opens nothing', async () => {
   const create = () => Promise.reject(new Error('Demo limit reached, try again tomorrow.'))
   await assert.rejects(startChat(guided, QUESTION, guided, { ...steps, create }), /limit reached/)
   assert.deepEqual(calls, [])
+})
+
+test('a session made after the visitor left the page starts nothing', async () => {
+  const { calls, steps } = recorder({ 2: guided.name })
+  const leaving = new AbortController()
+  const pending = startChat(guided, QUESTION, guided, { ...steps, signal: leaving.signal })
+  leaving.abort()
+  await pending
+  assert.deepEqual(calls, [['create', 2]])
 })
 
 test('the chat takes the question only in the guided customer’s session', () => {

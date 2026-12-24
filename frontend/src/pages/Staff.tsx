@@ -2,12 +2,13 @@
 // with Google first (M8; D22); the API checks the allowlist, and each decision records who made it.
 import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useNavigate, useParams } from 'react-router-dom'
-import { api, STAFF_SIGNED_OUT, staffSession, whenStaffSignedOut, type Decision, type Handoff, type Refund } from '../api/client'
+import { api, STAFF_SIGNED_OUT, staffSession, whenStaffSignedOut, type Handoff, type Refund } from '../api/client'
 import { GoogleSignIn } from '../components/GoogleSignIn'
 import { Transcript } from '../components/Transcript'
 import type { Wake } from '../components/useWake'
 import { WakeScreen } from '../components/WakeScreen'
 import { Wordmark } from '../components/Wordmark'
+import { decisionText, refundStatus } from './refundLabels'
 
 const REASONS: Record<string, string> = {
   angry: 'Customer upset',
@@ -35,47 +36,31 @@ const when = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata',
 })
 
-function status(r: Refund): { label: string; tone: string } {
-  if (r.status === 'pending') return { label: 'Waiting for approval', tone: 'waiting' }
-  if (r.status === 'rejected') return { label: 'Rejected', tone: 'rejected' }
-  return r.paid ? { label: 'Approved, paid', tone: 'paid' } : { label: 'Approved, not paid', tone: 'unpaid' }
-}
+type Loaded = { refunds: Refund[] | null; handoffs: Handoff[] | null; error: string | null }
+type Lists = Loaded & { reload: () => void }
 
-function outcome(d: Decision): string {
-  switch (d.outcome) {
-    case 'approved':
-      return `Request ${d.request_id} approved. The refund is paid (payout ${d.payout_id}).`
-    case 'rejected':
-      return `Request ${d.request_id} rejected. Nothing was paid.`
-    case 'already_approved':
-      return `Request ${d.request_id} was already approved, so nothing changed.`
-    case 'already_rejected':
-      return `Request ${d.request_id} was already rejected, so nothing changed.`
-  }
-}
-
-type Lists = { refunds: Refund[] | null; handoffs: Handoff[] | null; error: string | null; reload: () => void }
+const NOTHING: Loaded = { refunds: null, handoffs: null, error: null }
 
 function useLists(ready: boolean): Lists {
-  const [refunds, setRefunds] = useState<Refund[] | null>(null)
-  const [handoffs, setHandoffs] = useState<Handoff[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // Kept with the sign-in that loaded them, so the next person to sign in on this page never
+  // sees the last person's lists while their own load (D32).
+  const token = staffSession.token()
+  const [loaded, setLoaded] = useState<(Loaded & { token: string | null }) | null>(null)
   const [round, setRound] = useState(0)
   useEffect(() => {
     if (!ready) return
     let live = true
     Promise.all([api.get('/api/staff/refunds'), api.get('/api/staff/handoffs')])
-      .then(([r, h]) => {
-        if (!live) return
-        setRefunds(r)
-        setHandoffs(h)
-        setError(null)
-      })
-      .catch((e: Error) => live && setError(e.message))
+      .then(([refunds, handoffs]) => live && setLoaded({ token, refunds, handoffs, error: null }))
+      .catch(
+        (e: Error) =>
+          live && setLoaded((last) => ({ ...(last?.token === token ? last : NOTHING), token, error: e.message })),
+      )
     return () => {
       live = false
     }
-  }, [ready, round])
+  }, [ready, token, round])
+  const { refunds, handoffs, error } = loaded?.token === token ? loaded : NOTHING
   return { refunds, handoffs, error, reload: useCallback(() => setRound((n) => n + 1), []) }
 }
 
@@ -98,11 +83,13 @@ export function Staff({ wake }: { wake: Wake }) {
   )
 
   async function signOut() {
+    const token = staffSession.token()
     try {
       await api.post('/api/staff/logout')
     } catch {
       // Signed out on this device either way: the token is dropped below.
     }
+    if (staffSession.token() !== token) return // someone else signed in while this was sent
     staffSession.end()
     setEmail(null)
     setNotice(null)
@@ -208,7 +195,7 @@ function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () =
   const [deciding, setDeciding] = useState<number | null>(null)
   const [result, setResult] = useState<{ text: string; failed: boolean } | null>(null)
 
-  async function decide(id: number, action: 'approve' | 'reject') {
+  async function decide({ id, refund_method }: Refund, action: 'approve' | 'reject') {
     setDeciding(id)
     setResult(null)
     try {
@@ -216,7 +203,7 @@ function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () =
         action === 'approve'
           ? await api.post('/api/staff/refunds/{request_id}/approve', { request_id: id })
           : await api.post('/api/staff/refunds/{request_id}/reject', { request_id: id })
-      setResult({ text: outcome(made), failed: false })
+      setResult({ text: decisionText(made, refund_method), failed: false })
     } catch (e) {
       setResult({ text: (e as Error).message, failed: true })
     } finally {
@@ -234,7 +221,7 @@ function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () =
         <p>
           {refunds.length === 0
             ? 'No refund requests yet. When the agent raises one, it appears here.'
-            : `${refunds.length} ${refunds.length === 1 ? 'request' : 'requests'}, ${waiting} waiting. Approving pays the amount shown, once.`}
+            : `${refunds.length} ${refunds.length === 1 ? 'request' : 'requests'}, ${waiting} waiting. Approving issues the refund shown, once.`}
         </p>
       </div>
       {result && (
@@ -264,7 +251,7 @@ function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () =
             </thead>
             <tbody>
               {refunds.map((r) => {
-                const s = status(r)
+                const s = refundStatus(r)
                 return (
                   <tr key={r.id}>
                     <td>{r.id}</td>
@@ -282,14 +269,14 @@ function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () =
                     <td>
                       {r.status === 'pending' && (
                         <div className="actions">
-                          <button type="button" disabled={deciding !== null} onClick={() => decide(r.id, 'approve')}>
+                          <button type="button" disabled={deciding !== null} onClick={() => decide(r, 'approve')}>
                             Approve
                           </button>
                           <button
                             type="button"
                             className="quiet"
                             disabled={deciding !== null}
-                            onClick={() => decide(r.id, 'reject')}
+                            onClick={() => decide(r, 'reject')}
                           >
                             Reject
                           </button>

@@ -65,6 +65,7 @@ class Verdict(StrEnum):
     ALREADY_EXCHANGED = "already_exchanged"
     ORDER_CANCELLED = "order_cancelled"
     COD_RTO_NOTHING_TO_REFUND = "cod_rto_nothing_to_refund"
+    NO_REFUNDABLE_AMOUNT = "no_refundable_amount"
     RTO_WHOLE_ORDER_ONLY = "rto_whole_order_only"
     SAME_SIZE = "same_size"
     SIZE_UNAVAILABLE = "size_unavailable"
@@ -177,6 +178,8 @@ def _item_verdict(order: OrderFacts, item: ItemFacts, now: datetime) -> Verdict:
         return Verdict.NON_RETURNABLE
     if order.delivered_at is None:
         raise ValueError(f"{order.order_id} is {order.status} but has no delivered_at")
+    if order.delivered_at > now:  # wrong data must not open a return window early
+        return Verdict.NOT_DELIVERED
     if not within_return_window(order.delivered_at, now):
         return Verdict.WINDOW_EXPIRED
     return Verdict.ELIGIBLE
@@ -210,6 +213,10 @@ def decide_refund(order: OrderFacts, item_ids: Sequence[str], now: datetime) -> 
     includes_shipping = order.status is OrderStatus.RTO
     if includes_shipping:
         amount += order.shipping_fee_paise
+    if amount == 0:
+        # The coupon covered these items. The database refuses a refund of 0, so say so here.
+        nothing = dict.fromkeys(item_ids, Verdict.NO_REFUNDABLE_AMOUNT)
+        return RefundDecision(False, nothing, 0, None, False)
     return RefundDecision(
         True, verdicts, amount, refund_method_for(order.payment_method), includes_shipping
     )

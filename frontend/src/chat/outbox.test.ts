@@ -21,7 +21,7 @@ function server() {
     messages,
     posts,
     save,
-    read: async (): Promise<Conversation> => ({ messages: [...messages], answering: false }),
+    read: async (): Promise<Conversation> => ({ messages: [...messages], answering: false, closed: false }),
     post: async (m: { id: string; text: string }) => {
       posts.push(m.id)
       save(m.id, m.text)
@@ -65,6 +65,16 @@ test('a message that never arrived is sent by Retry', async () => {
   const api = server()
   const result = await attempt({ id: 'a', text: 'yes' }, api, true)
   assert.deepEqual(result, { kind: 'answered', answer: 'Answer to yes' })
+})
+
+test('Retry discovers a handoff and keeps the unsent text without posting into a closed chat', async () => {
+  const api = server()
+  const history = { ...(await api.read()), closed: true }
+  const result = await attempt({ id: 'a', text: 'yes' }, { ...api, read: async () => history }, true)
+  assert.equal(result.kind, 'unsent')
+  assert.ok(result.kind === 'unsent' && !result.failure.retry && !result.unconfirmed)
+  assert.deepEqual(result.conversation, history)
+  assert.deepEqual(api.posts, [])
 })
 
 test('an earlier message with the same words is not this one', async () => {

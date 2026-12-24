@@ -118,13 +118,19 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
   }
 
   if (response.status === 401 && staff && path !== LOGIN_PATH) {
-    staffSession.end()
-    onStaffSignedOut()
+    // Only the session that sent the request ends: a late 401 can arrive after someone has
+    // signed out and in again (D32).
+    if (token === staffSession.token()) {
+      staffSession.end()
+      onStaffSignedOut()
+    }
     throw new ApiError(401, STAFF_SIGNED_OUT)
   }
   if (response.status === 401 && !staff) {
-    session.end()
-    onSessionLost()
+    if (token === session.token()) {
+      session.end()
+      onSessionLost()
+    }
     throw new ApiError(401, SESSION_LOST)
   }
   if (!response.ok) throw await asError(response)
@@ -155,6 +161,26 @@ export const api = {
     const params = (hasParams ? args[0] : undefined) as Record<string, number> | undefined
     return request<Result<PostOp<P>>>('POST', fill(path, params), hasParams ? undefined : args[0])
   },
+}
+
+// The chat page's two calls, tied to the session the page opened with (D32). A send makes several
+// calls in a row, and each one reads the stored token: without this, a Retry still running after
+// "Switch customer" would post the old customer's message into the new customer's chat.
+export function chatSession() {
+  const token = session.token()
+  const check = () => {
+    if (token === null || session.token() !== token) throw new ApiError(401, SESSION_LOST)
+  }
+  return {
+    read: async () => {
+      check()
+      return api.get('/api/chat')
+    },
+    post: async (mine: { id: string; text: string }) => {
+      check()
+      return api.post('/api/chat', { text: mine.text, message_id: mine.id })
+    },
+  }
 }
 
 // The wake screen's check has its own short timeout: a sleeping server can hold a request open.

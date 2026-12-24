@@ -152,6 +152,14 @@ def test_damage_48h_boundary() -> None:
     assert not damage_report_in_time(delivered, delivered + timedelta(hours=48, minutes=1))
 
 
+def test_an_order_dated_after_now_cannot_be_returned_or_exchanged_yet() -> None:
+    delivered = (NOW + timedelta(seconds=1)).astimezone(UTC)
+    order = _order([_item(1, 49900)], delivered_at=delivered)
+    assert decide_refund(order, ["ITM-1-1"], NOW).verdicts == {"ITM-1-1": Verdict.NOT_DELIVERED}
+    assert decide_exchange(order, "ITM-1-1", "L", {"L": 1}, NOW) is Verdict.NOT_DELIVERED
+    assert decide_refund(order, ["ITM-1-1"], delivered).eligible
+
+
 # --- refunds --------------------------------------------------------------------------
 
 
@@ -210,6 +218,21 @@ def test_refund_cod_is_store_credit() -> None:
     assert decision.eligible
     assert decision.amount_paise == 80000
     assert decision.refund_method is RefundMethod.STORE_CREDIT
+
+
+def test_coupon_rounding_can_leave_a_single_item_with_nothing_to_refund() -> None:
+    order = _order([_item(1, 100), _item(2, 100)], coupon=199)
+    free = decide_refund(order, ["ITM-1-1"], NOW)
+    assert not free.eligible and free.refund_method is None
+    assert free.verdicts == {"ITM-1-1": Verdict.NO_REFUNDABLE_AMOUNT}
+    paid = decide_refund(order, ["ITM-1-2"], NOW)
+    assert paid.eligible and paid.amount_paise == 1
+
+
+def test_prepaid_rto_with_fully_discounted_items_still_refunds_shipping() -> None:
+    order = _order([_item(1, 100)], status=OrderStatus.RTO, coupon=100, shipping=9900)
+    decision = decide_refund(order, ["ITM-1-1"], NOW)
+    assert decision.eligible and decision.amount_paise == 9900 and decision.includes_shipping
 
 
 def test_refund_mixed_items_not_eligible() -> None:

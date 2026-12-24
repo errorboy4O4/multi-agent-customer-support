@@ -505,7 +505,8 @@ def test_no_cap_lock_is_left_held(
     )
     with _api(fresh_db, ScriptedChatModel(replies=_replies(1)), caps) as api:
         status = _chat(api, start(api))()
-    assert status == (429 if case == "over-a-cap" else 200)
+    # An exception before the save is unconfirmed and must enter the browser's retry flow.
+    assert status == {"normal": 200, "over-a-cap": 429, "turn-raises": 503}[case]
     assert held_at_end == [0]
 
 

@@ -120,6 +120,22 @@ def test_ineligible_result_has_no_amount(conn: psycopg.Connection) -> None:
     assert {type(v) for v in result["items"].values()} == {str}
 
 
+def test_fully_discounted_item_never_creates_a_zero_value_request(conn: psycopg.Connection) -> None:
+    conn.execute(
+        "UPDATE store.orders SET coupon_discount_paise = (SELECT sum(unit_price_paise)"
+        " FROM store.order_items WHERE order_id = 'ORD-1002') WHERE id = 'ORD-1002'"
+    )
+    ctx = _ctx(conn, 2)
+    checked = check_refund_eligibility(ctx, "ORD-1002", ["ITM-1002-1"])
+    assert not checked["eligible"] and checked["amount_inr"] is None
+    assert request_refund(ctx, **_refund("ORD-1002", 1)) == {
+        "created": False,
+        "eligible": False,
+        "items": {"ITM-1002-1": "no_refundable_amount"},
+    }
+    assert not _new_requests(conn) and not _claims(conn)
+
+
 def test_cod_refund_is_store_credit(conn: psycopg.Connection) -> None:
     # D15: COD is store credit only. Rs 699 minus its share of FLAT200 (Rs 69.97).
     ctx = _ctx(conn, 2)
