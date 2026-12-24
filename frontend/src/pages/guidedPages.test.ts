@@ -93,7 +93,7 @@ test('switching customer during a Retry history check prevents the old chat from
       calls.push(init?.method ?? 'GET')
       return Response.json({ messages: [], answering: false, closed: false })
     }
-    const retry = attempt({ id: 'original', text: QUESTION }, chatSession(), true)
+    const retry = attempt({ id: 'original', text: QUESTION, in_reply_to: null }, chatSession(), true)
     session.start('new', 'Kabir Verma')
     await assert.rejects(retry, { status: 401 })
     assert.deepEqual(calls, ['GET'])
@@ -117,6 +117,24 @@ test('a late 401 cannot sign out a newer session, but still ends the session tha
       await assert.rejects(api.get(path), { status: 401 })
       assert.equal(owner.token(), null)
     }
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('the chat sends the reply it answers, and leaves the field out when there is none', async () => {
+  const { chatSession, session } = await vite.ssrLoadModule('/src/api/client.ts')
+  const original = globalThis.fetch
+  const bodies: unknown[] = []
+  try {
+    session.start('token', 'Diya Krishnan')
+    globalThis.fetch = async (_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)))
+      return Response.json({})
+    }
+    await chatSession().post({ id: 'a', text: 'yes', in_reply_to: 7 })
+    await chatSession().post({ id: 'b', text: 'Hi', in_reply_to: null })
+    assert.deepEqual(bodies, [{ text: 'yes', message_id: 'a', in_reply_to: 7 }, { text: 'Hi', message_id: 'b' }])
   } finally {
     globalThis.fetch = original
   }

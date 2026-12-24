@@ -15,6 +15,17 @@
             ],
             "title": "Message Id"
           },
+          "reply_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Id"
+          },
           "role": {
             "enum": [
               "customer",
@@ -31,7 +42,8 @@
         "required": [
           "role",
           "text",
-          "message_id"
+          "message_id",
+          "reply_id"
         ],
         "title": "ChatMessage",
         "type": "object"
@@ -39,6 +51,19 @@
       "ChatRequest": {
         "additionalProperties": false,
         "properties": {
+          "in_reply_to": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Reply To"
+          },
           "message_id": {
             "anyOf": [
               {
@@ -94,13 +119,25 @@
           "reply": {
             "title": "Reply",
             "type": "string"
+          },
+          "reply_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Id"
           }
         },
         "required": [
           "reply",
           "outcome",
           "handoff_id",
-          "closed"
+          "closed",
+          "reply_id"
         ],
         "title": "ChatResponse",
         "type": "object"

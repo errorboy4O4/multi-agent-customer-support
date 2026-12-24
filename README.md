@@ -212,7 +212,7 @@ The full log, with every option considered, is [docs/decisions.md](docs/decision
 - Gemini can still answer a harmless off-topic question. In a spot check on 22 Dec 2026 it refused requests for code and maths, but answered a general-knowledge question, wrote a short poem and translated a phrase. A fix needs a prompt change, so a scored eval cycle.
 - Gemini sometimes writes its reasoning as ordinary reply text. Code removes it before the reply is saved or shown (D30). It finds the reasoning by its wording, so an unusual phrasing could still get through. If only reasoning is left, the customer is asked to rephrase.
 - The first visit after 15 idle minutes waits 36–41 s. A chat left open while the server sleeps is lost when it wakes, because the store reseeds, and the page returns you to the customer picker.
-- A refund request or an exchange needs a clear yes from the customer, checked in code (D33). If code can't match the yes to the exact items, amount or size, nothing is created and the chat asks again with the details. It matches known English and Hinglish phrases, so an unusual yes gets asked once more, in English.
+- A refund request or an exchange needs a clear yes from the customer, checked in code and tied to the reply it answers (D33, D34). If code can't match the yes to the exact items, amount or size, nothing is created and the chat asks again with the details. When two requests are for the same item, the customer picks one by number. It matches known English and Hinglish phrases, so an unusual yes gets asked once more, in English.
 - On a phone, the staff table scrolls sideways inside its box.
 
 ## Pinned versions
@@ -248,6 +248,7 @@ From `backend/uv.lock`, `backend/.python-version`, `frontend/package-lock.json`,
 - **The money guarantees and the demo caps are proven by tests, not by the eval:**
   - `request_refund` called directly with an ineligible order, the wrong customer or a duplicate creates no approval request;
   - a model that calls `request_refund` or `request_exchange` without the customer's clear yes to those exact details creates nothing;
+  - a "yes" that arrives late, by Retry, doesn't agree to a newer question;
   - two simultaneous refund requests make one row, and two simultaneous approvals make one payout;
   - two simultaneous messages or new sessions can't pass a per-IP or total cap;
   - another customer's order is a generic not-found;

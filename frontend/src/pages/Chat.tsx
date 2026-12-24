@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type SubmitEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ApiError, chatSession, session, type ChatMessage } from '../api/client'
-import { attempt, replyState, type Message } from '../chat/outbox'
+import { attempt, compose, notInHistory, replyState, type Message } from '../chat/outbox'
 import { DataNotice } from '../components/DataNotice'
 import { Wordmark } from '../components/Wordmark'
 import guided from '../demo/guided.json'
@@ -21,8 +21,6 @@ const WAITING = {
 
 // A message that didn't get a reply. It keeps its ID, so Retry can't have it saved twice (D28).
 type Unsent = Message & { problem: string; retry: boolean; unconfirmed: boolean }
-
-const newMessage = (text: string): Message => ({ id: crypto.randomUUID(), text })
 
 export function Chat() {
   const navigate = useNavigate()
@@ -86,6 +84,7 @@ export function Chat() {
     setMessages(history.messages)
     setClosed(history.closed)
     setWaiting(replyState(history))
+    setUnsent((u) => notInHistory(u, history.messages))
   }
 
   // One message through the normal agent path. The composer is never touched here, so what the
@@ -94,15 +93,15 @@ export function Chat() {
     if (sending.current || !mine.text.trim()) return
     sending.current = true
     setBusy(true)
-    setWaiting(null)
     setUnsent((u) => u.filter((x) => x.id !== mine.id))
-    setMessages((m) => [...m, { role: 'customer', text: mine.text, message_id: mine.id }])
+    setMessages((m) => [...m, { role: 'customer', text: mine.text, message_id: mine.id, reply_id: null }])
     try {
       const result = await attempt(mine, chat, recheck)
       if (result.kind === 'answered') {
-        const { reply, closed } = result.answer
-        setMessages((m) => [...m, { role: 'agent', text: reply, message_id: null }])
+        const { reply, reply_id, closed } = result.answer
+        setMessages((m) => [...m, { role: 'agent', text: reply, message_id: null, reply_id }])
         setClosed(closed)
+        setWaiting(null) // not before: a message that fails leaves the last one's note up
         return
       }
       if (result.conversation) show(result.conversation)
@@ -149,7 +148,7 @@ export function Chat() {
     const sent = text
     if (sending.current || !sent.trim()) return
     setText('')
-    deliver(newMessage(sent))
+    deliver(compose(sent, messages))
   }
 
   const suggestions = name === guided.customer.name && !closed ? guided.suggestions : []
@@ -204,6 +203,16 @@ export function Chat() {
               {m.text}
             </p>
           ))}
+          {waiting && !busy && (
+            <p className="unsent-why info" role="status">
+              <span>{WAITING[waiting]}</span>
+              {waiting === 'coming' && (
+                <button type="button" className="ghost" onClick={checkReply}>
+                  Check again
+                </button>
+              )}
+            </p>
+          )}
           {unsent.map((u) => (
             <div key={u.id} className="unsent">
               <p className="msg you failed">
@@ -233,16 +242,6 @@ export function Chat() {
               </p>
             </div>
           ))}
-          {waiting && !busy && (
-            <p className="unsent-why info" role="status">
-              <span>{WAITING[waiting]}</span>
-              {waiting === 'coming' && (
-                <button type="button" className="ghost" onClick={checkReply}>
-                  Check again
-                </button>
-              )}
-            </p>
-          )}
           {busy && <p className="msg agent pending">Replying…</p>}
           <div ref={end} />
         </div>
@@ -266,7 +265,7 @@ export function Chat() {
                   type="button"
                   title={s.text}
                   disabled={busy || !loaded}
-                  onClick={() => deliver(newMessage(s.text))}
+                  onClick={() => deliver(compose(s.text, messages))}
                 >
                   {s.label}
                 </button>

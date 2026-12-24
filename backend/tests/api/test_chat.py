@@ -65,6 +65,7 @@ def test_session_then_chat_runs_a_turn_for_that_customer(
     headers = {"X-Session-Token": response.json()["token"]}
     model.replies.extend([AIMessage("orders"), AIMessage("Hi.")])
     body = _say(api, headers, "Hello")
+    assert isinstance(body.pop("reply_id"), int)
     assert body == {"reply": "Hi.", "outcome": "replied", "handoff_id": None, "closed": False}
     conversation = _conversation(db, headers)
     row = db.execute(
@@ -202,7 +203,9 @@ def test_history_shows_each_turns_last_reply(api: TestClient, model: ScriptedCha
     _say(api, headers, "Where is ORD-1001?")
     model.replies.extend([AIMessage("orders"), AIMessage("Anything else?")])
     _say(api, headers, "Thanks")
-    assert api.get("/api/chat", headers=headers).json() == {
+    history = api.get("/api/chat", headers=headers).json()
+    assert [type(m.pop("reply_id")) for m in history["messages"]] == [type(None), int] * 2
+    assert history == {
         "messages": [
             {"role": "customer", "text": "Where is ORD-1001?", "message_id": None},
             {"role": "agent", "text": "It's on its way.", "message_id": None},

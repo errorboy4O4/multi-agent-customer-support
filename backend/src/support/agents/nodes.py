@@ -30,7 +30,7 @@ from support.agents.memory import to_row
 from support.agents.reply_text import contains_code, customer_text
 from support.agents.spec import ALLOWED, FALLBACK_SCOPE_RULE, load_prompt
 from support.db.messages import Agent, append_message
-from support.tools.consent import asks
+from support.tools.consent import asks, held_back
 from support.tools.context import ToolContext
 from support.tools.dispatch import run_tool
 from support.tools.schemas import HandoffReason, as_langchain_tools
@@ -68,6 +68,12 @@ FIXED_REPLIES: dict[str, str] = {
     "empty": "Sorry, I don't have an answer for that. Could you ask again in a different way?",
     "scope": "I can only help with Neel Dhaga orders, refunds and exchanges. What do you need?",
 }
+
+# A reply that says a request was made, and what code adds if none was (D34).
+_SAYS_IT_IS_DONE = re.compile(
+    r"\b(submitted|requested|booked)\b|\b(submit|request|book)\s+(ho|kar)\s+(ga|di|li)\w*", re.I
+)
+NOTHING_REQUESTED = "Please note: no refund or exchange has been requested in this chat."
 
 
 @dataclass(frozen=True)
@@ -192,6 +198,9 @@ def agent_step(deps: TurnDeps, state: TurnState, agent: Specialist) -> dict[str,
         if contains_code(text):
             logger.warning("code withheld from a reply by %s", agent)
             text = "" if handed_off else FIXED_REPLIES["scope"]
+        if not handed_off and _SAYS_IT_IS_DONE.search(text) and not _saw_a_request(deps):
+            logger.warning("%s said a request was made, but there is none", agent)
+            text = f"{text}\n\n{NOTHING_REQUESTED}"
         if handed_off:
             return counted | _finish(
                 deps, state, agent, "handoff", text or _handoff_reply(deps, "handoff")
@@ -215,7 +224,7 @@ def run_tools(deps: TurnDeps, state: TurnState) -> dict[str, Any]:
     assert agent is not None, "run_tools runs only after an agent step"
     messages = list(state["messages"])
     outcome = state["outcome"]
-    unconfirmed: list[str] = []
+    held = False
     for call in state["pending"]:
         # After a handoff a human owns the conversation (decision 9): any later call in the
         # same message is refused as not_allowed, still logged and answered.
@@ -230,13 +239,23 @@ def run_tools(deps: TurnDeps, state: TurnState) -> dict[str, Any]:
         messages.append(_answer(deps, call, result, agent))
         if _tool_name(call.name) == "create_handoff" and "error" not in result:
             outcome = "handoff"
-        if "needs_confirmation" in result:
-            unconfirmed.append(result["needs_confirmation"])
-    if unconfirmed and outcome != "handoff":
-        done = _made_this_turn(deps)
-        text = "\n\n".join([*done, asks(dict.fromkeys(unconfirmed))])
+        held = held or "needs_confirmation" in result
+    # Read back from the log: the next turn checks the yes against these same rows (D34).
+    waiting = held_back(deps.conn, deps.conversation_id, deps.turn) if held else ()
+    if waiting and outcome != "handoff":
+        text = "\n\n".join([*_made_this_turn(deps), asks(waiting)])
         return _finish(deps, {**state, "messages": messages}, agent, "replied", text)
     return {"messages": messages, "pending": [], "outcome": outcome}
+
+
+def _saw_a_request(deps: TurnDeps) -> bool:
+    """Whether any tool in this chat made, returned or mentioned a refund request or exchange."""
+    row = deps.conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM log.tool_calls WHERE conversation_id = %s AND result::text"
+        """ ~ '"created": true|"request_id"|"new_size"|"already_(requested|exchanged)"')""",
+        (deps.conversation_id,),
+    ).fetchone()
+    return bool(row and row[0])
 
 
 def _made_this_turn(deps: TurnDeps) -> list[str]:

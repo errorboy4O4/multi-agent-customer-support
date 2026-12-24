@@ -37,7 +37,8 @@ const when = new Intl.DateTimeFormat('en-IN', {
 })
 
 type Loaded = { refunds: Refund[] | null; handoffs: Handoff[] | null; error: string | null }
-type Lists = Loaded & { reload: () => void }
+// `refreshing`: a newer load is on its way, so what these lists say may be out of date.
+type Lists = Loaded & { refreshing: boolean; reload: () => void }
 
 const NOTHING: Loaded = { refunds: null, handoffs: null, error: null }
 
@@ -45,23 +46,24 @@ function useLists(ready: boolean): Lists {
   // Kept with the sign-in that loaded them, so the next person to sign in on this page never
   // sees the last person's lists while their own load (D32).
   const token = staffSession.token()
-  const [loaded, setLoaded] = useState<(Loaded & { token: string | null }) | null>(null)
+  const [loaded, setLoaded] = useState<(Loaded & { token: string | null; round: number }) | null>(null)
   const [round, setRound] = useState(0)
   useEffect(() => {
     if (!ready) return
     let live = true
     Promise.all([api.get('/api/staff/refunds'), api.get('/api/staff/handoffs')])
-      .then(([refunds, handoffs]) => live && setLoaded({ token, refunds, handoffs, error: null }))
+      .then(([refunds, handoffs]) => live && setLoaded({ token, round, refunds, handoffs, error: null }))
       .catch(
         (e: Error) =>
-          live && setLoaded((last) => ({ ...(last?.token === token ? last : NOTHING), token, error: e.message })),
+          live && setLoaded((last) => ({ ...(last?.token === token ? last : NOTHING), token, round, error: e.message })),
       )
     return () => {
       live = false
     }
   }, [ready, token, round])
   const { refunds, handoffs, error } = loaded?.token === token ? loaded : NOTHING
-  return { refunds, handoffs, error, reload: useCallback(() => setRound((n) => n + 1), []) }
+  const refreshing = loaded?.token !== token || loaded.round !== round
+  return { refunds, handoffs, error, refreshing, reload: useCallback(() => setRound((n) => n + 1), []) }
 }
 
 export function Staff({ wake }: { wake: Wake }) {
@@ -142,7 +144,7 @@ export function Staff({ wake }: { wake: Wake }) {
           </div>
         ) : (
           <Routes>
-            <Route index element={<Approvals refunds={lists.refunds} reload={lists.reload} />} />
+            <Route index element={<Approvals refunds={lists.refunds} refreshing={lists.refreshing} reload={lists.reload} />} />
             <Route path="handoffs/:id?" element={<Inbox handoffs={lists.handoffs} />} />
           </Routes>
         )}
@@ -191,7 +193,9 @@ function SignIn({ notice, onSignedIn }: { notice: string | null; onSignedIn: (em
   )
 }
 
-function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () => void }) {
+type ApprovalsProps = { refunds: Refund[] | null; refreshing: boolean; reload: () => void }
+
+function Approvals({ refunds, refreshing, reload }: ApprovalsProps) {
   const [deciding, setDeciding] = useState<number | null>(null)
   const [result, setResult] = useState<{ text: string; failed: boolean } | null>(null)
 
@@ -211,6 +215,9 @@ function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () =
       reload()
     }
   }
+
+  // Until the list has caught up, a request that was just decided still reads as waiting.
+  const locked = deciding !== null || refreshing
 
   if (!refunds) return <p className="head muted">Loading refund requests…</p>
   const waiting = refunds.filter((r) => r.status === 'pending').length
@@ -269,13 +276,13 @@ function Approvals({ refunds, reload }: { refunds: Refund[] | null; reload: () =
                     <td>
                       {r.status === 'pending' && (
                         <div className="actions">
-                          <button type="button" disabled={deciding !== null} onClick={() => decide(r, 'approve')}>
+                          <button type="button" disabled={locked} onClick={() => decide(r, 'approve')}>
                             Approve
                           </button>
                           <button
                             type="button"
                             className="quiet"
-                            disabled={deciding !== null}
+                            disabled={locked}
                             onClick={() => decide(r, 'reject')}
                           >
                             Reject

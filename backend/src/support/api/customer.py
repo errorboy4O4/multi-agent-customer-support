@@ -34,7 +34,7 @@ from support.api.quota import (
     unlock_message_caps,
 )
 from support.api.sessions import start_session
-from support.db.messages import load_messages, message_received
+from support.db.messages import last_reply_id, load_messages, message_received
 from support.obs.diagnostic import proxy_diagnostic_line
 from support.seed.build import STORE_NOW
 
@@ -137,10 +137,15 @@ def visible_messages(conn: psycopg.Connection, conversation_id: int) -> list[Cha
     for row in load_messages(conn, conversation_id):
         if row.role == "user":
             messages.append(
-                ChatMessage(role="customer", text=row.content, message_id=row.client_message_id)
+                ChatMessage(
+                    role="customer",
+                    text=row.content,
+                    message_id=row.client_message_id,
+                    reply_id=None,
+                )
             )
         elif row.role == "assistant" and row.content.strip() and messages:
-            reply = ChatMessage(role="agent", text=row.content, message_id=None)
+            reply = ChatMessage(role="agent", text=row.content, message_id=None, reply_id=row.id)
             if messages[-1].role == "agent":
                 messages[-1] = reply
             else:
@@ -190,6 +195,7 @@ def chat(
             raise HTTPException(429, LIMIT_REACHED)
         reply: str
         outcome: Outcome
+        reply_id: int | None = None
         try:
             result = run_turn(
                 conn,
@@ -200,8 +206,10 @@ def chat(
                 now=STORE_NOW,
                 on_saved=release,
                 client_message_id=body.message_id,
+                in_reply_to=body.in_reply_to,
             )
             reply, outcome = result.reply, result.outcome
+            reply_id = last_reply_id(conn, conversation_id)
         except Exception as exc:
             # The type and the conversation only: never the message, the token or an
             # address (M4 carry-forward).
@@ -218,7 +226,11 @@ def chat(
         release()
         _unlock(conn, conversation_id)
     return ChatResponse(
-        reply=reply, outcome=outcome, handoff_id=handoff, closed=handoff is not None
+        reply=reply,
+        outcome=outcome,
+        handoff_id=handoff,
+        closed=handoff is not None,
+        reply_id=reply_id,
     )
 
 
