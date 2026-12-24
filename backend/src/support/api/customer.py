@@ -46,6 +46,7 @@ TURN_LOCK = 6
 NO_CUSTOMER = "No such customer."
 STILL_ANSWERING = "Still answering your last message. Wait for the reply, then send again."
 ALREADY_RECEIVED = "This message already reached us."
+NOT_SAVED = "Something went wrong on our side. Try again in a minute."
 LIMIT_REACHED = "Demo limit reached, try again tomorrow."
 
 
@@ -153,6 +154,7 @@ def visible_messages(conn: psycopg.Connection, conversation_id: int) -> list[Cha
         401: {"description": "Unknown session"},
         409: {"description": f"{STILL_ANSWERING} Or: {ALREADY_RECEIVED}"},
         429: {"description": LIMIT_REACHED},
+        503: {"description": NOT_SAVED},
     },
 )
 def chat(
@@ -206,6 +208,10 @@ def chat(
             logger.warning(
                 "run_turn raised %s in conversation %s", type(exc).__name__, conversation_id
             )
+            if held:
+                # on_saved never ran, so the message isn't known to be saved. A 200 would tell
+                # the page it was; an error makes it read the conversation and offer Retry.
+                raise HTTPException(503, NOT_SAVED) from None
             reply, outcome = FIXED_REPLIES["provider_error"], "provider_error"
         handoff = open_handoff(conn, conversation_id)
     finally:

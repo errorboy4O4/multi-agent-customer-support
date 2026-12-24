@@ -533,6 +533,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Something went wrong on our side. Try again in a minute. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     customers_api_customers_get: {

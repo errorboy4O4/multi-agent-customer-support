@@ -644,6 +644,31 @@ D29 is reserved for the parked version 4 prompts (`feat/truthful-prompts`).
   - keeping the question in sessionStorage (rejected: it would outlive the page and could reach another customer's chat);
   - a `preconnect` link (rejected: it only opens a connection; the server starts waking on a request).
 
+## D32. Fixes from an external QA review (requested by the owner, 24 Dec 2026)
+
+- **Why:** a review of 8badf58 claimed 12 bugs and came with a patch. Each claim was first reproduced on unchanged code, by a failing test or in a browser against a stand-in API. All 12 happen in code, but not all can happen in the demo.
+- **Fixed, and possible in the demo:**
+  - **A Retry could post into another customer's chat.** Retry reads the history and then sends. After "Switch customer" in between, the old message went out with the new customer's token. The chat page's calls are now tied to the session it opened with.
+  - **A slow session start could replace a newer chat.** Leaving the picker now cancels what the start does when it completes. The session it made still counts towards the caps.
+  - **A message that couldn't be saved got a 200.** The page then showed it as delivered. The API now answers 503 when the turn fails before the message is known to be saved, so the page reads the conversation and offers Retry.
+  - **A late 401 ended a newer session.** It now ends only the session that sent the request.
+  - **Retry after a handoff** sent one more message to a closed chat. It now says the chat is closed.
+  - **The last staff member's lists showed** until the next one's had loaded. The lists are now kept with the sign-in that loaded them. All staff can read the same lists, so nothing was exposed to anyone who couldn't already see it.
+  - **Store credit was called "paid".** It's now "issued".
+  - **Reasoning split over two text parts** got past D30's filter. The parts are now also checked joined. A marker did fall across two parts in one of 46 saved model outputs.
+  - **Program code in a reply** hasn't been seen since D30, but nothing in code stopped it. It's now replaced with a fixed one-line scope reply. This is a backstop for common shapes only (a fenced block marked as a language, a Python or JavaScript function). It isn't a topic check: other code and off-topic prose get past it.
+- **Fixed, but not possible with the current data or providers:**
+  - **A refund of Rs 0** was called eligible, and then the database refused it. No combination of items in any of the 201 seeded orders comes to 0. The policy now says `no_refundable_amount`.
+  - **A delivery date in the future** passed the return window. No seeded order has one. It's now `not_delivered`.
+  - **A generated tool-call ID could repeat a provider's.** It would need a provider to use this app's own ID format.
+- **Left out of the patch:**
+  - `my instructions` as a reasoning marker (rejected: it would also drop a plain refusal such as "I can't share my instructions");
+  - ignoring Google's sign-in answer once the button has unmounted, or a login that completes after leaving the page (rejected: no bug was shown, a new render could drop a real sign-in, and the server's session would stay open with nobody holding it);
+  - a second future-date check in the two window functions (rejected: the shared item check already covers refunds and exchanges);
+  - "No payout recorded" after an approval (rejected: an approval always makes a payout in the same transaction).
+- **Published results:** they stand. No prompt changed. The new filters leave all 565 stored replies in the eval database unchanged, which include every reply of the six published runs. The policy changes affect no seeded order, and the evals don't use the API or the frontend.
+- **Not covered:** the server doesn't check that the customer said yes before `request_refund`; the prompt asks for it, and a person still approves every refund. Off-topic prose and invented delivery promises are still possible.
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.

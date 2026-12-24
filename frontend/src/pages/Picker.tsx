@@ -1,7 +1,7 @@
 // Where the site opens: the wordmark, the guided demo's customer (D27), then all the demo
 // customers (M6 plan, Task 6). While the server wakes, the visitor can already pick a first
 // question for the guided demo (D31).
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api, session, type Customer } from '../api/client'
 import { DataNotice } from '../components/DataNotice'
@@ -27,6 +27,8 @@ export function Picker({ wake }: { wake: Wake }) {
   const [error, setError] = useState<string | null>(null)
   const [round, setRound] = useState(0)
   const [starting, setStarting] = useState<number | null>(null)
+  const leaving = useRef<AbortController | null>(null) // stops a start that is still running
+  useLayoutEffect(() => () => leaving.current?.abort(), [])
   const [question, setQuestion] = useState<string | null>(null)
   const [queued, setQueued] = useState(false) // start was pressed before the server was ready
   // Once the visitor has had to wait, the questions stay, so the page doesn't change under them.
@@ -59,10 +61,12 @@ export function Picker({ wake }: { wake: Wake }) {
   const featured = customers?.find(isGuided)
 
   async function start(customer: Customer) {
+    const { signal } = (leaving.current = new AbortController())
     setStarting(customer.id)
     setError(null)
     try {
       await startChat(customer, question, guided.customer, {
+        signal,
         create: (id) => api.post('/api/sessions', { customer_id: id }),
         begin: session.start,
         open: (state) => navigate('/chat', { state }),

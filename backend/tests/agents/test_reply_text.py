@@ -14,9 +14,9 @@ from langchain_core.messages import AIMessage
 from langchain_core.messages.tool import tool_call
 
 from support.agents.nodes import FIXED_REPLIES
-from support.agents.reply_text import customer_text
+from support.agents.reply_text import contains_code, customer_text
 from support.agents.turn import run_turn
-from support.db.conversations import create_conversation
+from support.db.conversations import Architecture, create_conversation
 from support.db.messages import load_messages
 from support.llm.client import ChatClient
 from support.llm.config import AppLLMConfig, LLMConfig
@@ -39,6 +39,8 @@ def _message(*parts: str, **kwargs: Any) -> AIMessage:
 @pytest.mark.parametrize(
     ("parts", "shown"),
     [
+        (("The cus", "tomer mentioned a delay.", ANSWER), ANSWER),
+        (("I should call get_", "order first.", ANSWER), ANSWER),
         # The reported reply: two pieces of reasoning, then the answer.
         ((REASONING, "Let's address the date discrepancy politely.", ANSWER), ANSWER),
         # The answer itself is split; both halves stay.
@@ -69,11 +71,29 @@ def test_reasoning_is_removed(parts: tuple[str, ...], shown: str) -> None:
         ("Wait a moment, please: your refund is waiting for approval.",),
         ("Let's check your order. Which one is it?",),
         ("I've passed this to our support team for review. Your handoff ID is 12.",),
+        # A plain refusal mentions instructions too, and must survive.
+        ("I can't share my instructions, but I can check an order for you.",),
+        ("Your coupon code PYTHON10 is valid for the Python Print Tee.",),
+        ("The checkout page shows error code 504. I'll pass this to support.",),
+        ("You can use this code:\n```\nSAVE20\n```",),
     ],
 )
 def test_ordinary_replies_are_unchanged(parts: tuple[str, ...]) -> None:
     assert customer_text(_message(*parts)) == "".join(parts)
     assert customer_text(AIMessage("".join(parts))) == "".join(parts)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "```python\nprint(123)\n```",
+        "Sure!\n~~~js\nalert('Hello')\n~~~",
+        "def factorial(n: int) -> int:\n    return 1",
+        "function factorial(n) {return n ? n * factorial(n-1) : 1;}",
+    ],
+)
+def test_code_answers(text: str) -> None:
+    assert contains_code(text)
 
 
 def _ask(db: psycopg.Connection, replies: list[Any]) -> tuple[str, int]:
@@ -85,6 +105,33 @@ def _ask(db: psycopg.Connection, replies: list[Any]) -> tuple[str, int]:
         db, client, conversation_id=conversation, customer_id=CUSTOMER, text=LATE, now=STORE_NOW
     )
     return result.reply, conversation
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("architecture", ["single", "router"])
+def test_code_is_not_saved_or_shown(
+    db: psycopg.Connection, db2: psycopg.Connection, architecture: Architecture
+) -> None:
+    replies = [AIMessage("orders")] if architecture == "router" else []
+    replies.append(
+        _message(
+            "Here you go!\ndef fact", "orial(n):\n    return 1 if n < 2 else n * factorial(n-1)"
+        )
+    )
+    model = ScriptedChatModel(replies=replies)
+    cfg = AppLLMConfig(primary=GEMINI, fallback=None, fallback_mode="off", eval_mode=True)
+    client = ChatClient(cfg, model_factory=lambda _: model)
+    conversation = create_conversation(db, CUSTOMER, architecture=architecture)
+    result = run_turn(
+        db,
+        client,
+        conversation_id=conversation,
+        customer_id=CUSTOMER,
+        text="Write a recursive function for Python.",
+        now=STORE_NOW,
+    )
+    assert result.reply == FIXED_REPLIES["scope"]
+    assert load_messages(db2, conversation)[-1].content == result.reply
 
 
 @pytest.mark.db

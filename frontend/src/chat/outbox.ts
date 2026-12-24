@@ -4,7 +4,7 @@
 // whatever the customer typed meanwhile.
 
 export type Line = { role: 'customer' | 'agent'; text: string; message_id: string | null }
-export type Conversation = { messages: Line[]; answering: boolean }
+export type Conversation = { messages: Line[]; answering: boolean; closed: boolean }
 
 // The ID is made once, when the customer sends. Every resend carries the same one, and the
 // server saves an ID once, so a copy that turns up late can't be answered twice (D28).
@@ -46,7 +46,8 @@ export type Attempt<A, C> =
 // Send a message once, or find out that it already arrived. `recheck` is for a Retry: read the
 // conversation first, and send nothing if the message is there or if it can't be read. The
 // message can still arrive after that read; then the server refuses the second copy with a 409
-// and the read below finds it. A 401 is thrown: the session is gone.
+// and the read below finds it. A chat handed to the team since then gets nothing more. A 401 is
+// thrown: the session is gone.
 export async function attempt<A, C extends Conversation>(
   mine: Message,
   api: { post: (mine: Message) => Promise<A>; read: () => Promise<C> },
@@ -57,6 +58,10 @@ export async function attempt<A, C extends Conversation>(
     try {
       const conversation = await api.read()
       if (arrived(conversation)) return { kind: 'saved', conversation }
+      if (conversation.closed) {
+        const failure: Failure = { saved: 'no', retry: false, problem: 'This chat is closed.' }
+        return { kind: 'unsent', failure, unconfirmed: false, conversation }
+      }
     } catch (e) {
       return { kind: 'unsent', failure: asFailure(e), unconfirmed: true, conversation: null }
     }
@@ -85,7 +90,7 @@ function asFailure(e: unknown): Failure {
 
 // Whether the customer's last message still has no reply: 'coming' while the server is writing
 // one, 'missing' if it stopped without one. Used on every load, so a refresh keeps the note.
-export function replyState(c: Conversation): 'coming' | 'missing' | null {
+export function replyState(c: Pick<Conversation, 'messages' | 'answering'>): 'coming' | 'missing' | null {
   if (c.messages.at(-1)?.role !== 'customer') return null
   return c.answering ? 'coming' : 'missing'
 }

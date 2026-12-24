@@ -678,6 +678,9 @@
           },
           "429": {
             "description": "Demo limit reached, try again tomorrow."
+          },
+          "503": {
+            "description": "Something went wrong on our side. Try again in a minute."
           }
         },
         "summary": "Chat"

@@ -6,6 +6,7 @@ export type Opening = { customer: string; text: string }
 
 // What starting a chat needs from the page: make a session, keep it, open the chat page.
 type Steps = {
+  signal: AbortSignal // aborted when the visitor leaves the page before the session is made
   create: (customerId: number) => Promise<{ token: string; customer_name: string }>
   begin: (token: string, customerName: string) => void
   open: (state: { opening: Opening } | null) => void
@@ -13,6 +14,8 @@ type Steps = {
 
 export async function startChat(customer: Person, question: string | null, guided: Person, steps: Steps): Promise<void> {
   const created = await steps.create(customer.id)
+  // They may be in another chat by now: don't replace its session (D32).
+  if (steps.signal.aborted) return
   steps.begin(created.token, created.customer_name)
   // The questions are about the guided customer's orders, so they go to that session only.
   const theirs = customer.id === guided.id && created.customer_name === guided.name

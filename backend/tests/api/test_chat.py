@@ -152,6 +152,35 @@ def test_second_message_during_a_turn_is_409(
     assert _say(api, headers, "Hello")["reply"] == "Hi."  # the lock was released
 
 
+@pytest.mark.parametrize("error", [RuntimeError, psycopg.OperationalError])
+def test_failed_save_returns_an_error_and_the_same_message_can_be_retried(
+    api: TestClient,
+    model: ScriptedChatModel,
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[Exception],
+) -> None:
+    headers = start(api)
+    body = {"text": "Hello", "message_id": "7754c558-9556-40af-a402-0715a64d01cb"}
+
+    def fail_save(*args: object, **kwargs: object) -> None:
+        raise error("private database details")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("support.agents.turn.append_message", fail_save)
+        failed = api.post("/api/chat", headers=headers, json=body)
+    assert failed.status_code == 503
+    assert "private database details" not in failed.text
+    assert model.calls == []
+    history = api.get("/api/chat", headers=headers).json()
+    assert history["messages"] == [] and not history["answering"]
+
+    model.replies.extend([AIMessage("orders"), AIMessage("Hi.")])
+    retry = api.post("/api/chat", headers=headers, json=body)
+    assert retry.status_code == 200 and retry.json()["reply"] == "Hi."
+    messages = api.get("/api/chat", headers=headers).json()["messages"]
+    assert [m["message_id"] for m in messages] == [body["message_id"], None]
+
+
 def test_run_turn_exception_becomes_the_fixed_reply(
     api: TestClient, model: ScriptedChatModel
 ) -> None:

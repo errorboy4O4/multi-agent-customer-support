@@ -8,6 +8,8 @@ which talks about the customer, the instructions or the tools instead of to the 
 """
 
 import re
+from bisect import bisect_left
+from itertools import accumulate
 
 from langchain_core.messages import AIMessage
 
@@ -26,6 +28,25 @@ _REASONING = re.compile(
 # A part that starts like this carries on the sentence of the part before it.
 _CONTINUES = re.compile(r"[\s,.;:)\]a-z]")
 
+# Code a store never writes: a fenced block marked as a language, or a Python or JavaScript
+# function. It looks at the reply, never at the customer's words, so a coupon code, a
+# Python-print shirt or a checkout error is fine (D32).
+_CODE = re.compile(
+    r"(?:`{3}|~{3})[ \t]*(?:python\d*|py|javascript|js|typescript|ts|cpp|java|sql|bash)\b"
+    r"|\bdef\s+\w+\s*\([^)]*\)\s*(?:->[^\n:]+)?:"
+    r"|\bfunction\s+\w+\s*\([^)]*\)\s*\{",
+    re.IGNORECASE,
+)
+
+
+def contains_code(text: str) -> bool:
+    """Whether a reply holds program code in one of the common shapes above.
+
+    A backstop for a model that ignores its scope rule (D30), not a topic check: other
+    languages, loose snippets and off-topic prose get past it.
+    """
+    return _CODE.search(text) is not None
+
 
 def customer_text(message: AIMessage) -> str:
     """The reply without leaked reasoning; "" when nothing is safe to show.
@@ -35,10 +56,14 @@ def customer_text(message: AIMessage) -> str:
     part is dropped whole: the caller's fixed reply is better than a leak.
     """
     parts = _text_parts(message)
-    marked = [i for i, part in enumerate(parts) if _REASONING.search(part)]
-    if not marked:
+    start = max((i + 1 for i, part in enumerate(parts) if _REASONING.search(part)), default=0)
+    # Gemini can cut a reply mid-word, so a phrase can be split over two parts: look for it in
+    # the joined text too, and drop up to the part it ends in (D32).
+    ends = list(accumulate(map(len, parts)))
+    for match in _REASONING.finditer("".join(parts)):
+        start = max(start, bisect_left(ends, match.end()) + 1)
+    if not start:
         return message.text
-    start = marked[-1] + 1
     while start < len(parts) and _CONTINUES.match(parts[start]):
         start += 1
     return "".join(parts[start:])

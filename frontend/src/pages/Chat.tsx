@@ -4,7 +4,7 @@
 // picked while the server woke starts in the message box, for the customer to send (D31).
 import { useEffect, useRef, useState, type KeyboardEvent, type SubmitEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { api, ApiError, session, type ChatMessage } from '../api/client'
+import { ApiError, chatSession, session, type ChatMessage } from '../api/client'
 import { attempt, replyState, type Message } from '../chat/outbox'
 import { DataNotice } from '../components/DataNotice'
 import { Wordmark } from '../components/Wordmark'
@@ -23,13 +23,12 @@ const WAITING = {
 type Unsent = Message & { problem: string; retry: boolean; unconfirmed: boolean }
 
 const newMessage = (text: string): Message => ({ id: crypto.randomUUID(), text })
-const read = () => api.get('/api/chat')
-const post = (mine: Message) => api.post('/api/chat', { text: mine.text, message_id: mine.id })
 
 export function Chat() {
   const navigate = useNavigate()
   const location = useLocation()
   const name = session.customerName() ?? 'a demo customer'
+  const [chat] = useState(chatSession)
   // The question arrives once in the router state, like the picker's notice: keep it for this
   // visit, then drop it from the history entry, or a reload would fill the box again.
   const [opening] = useState(() => openingText(location.state, name, guided.customer))
@@ -53,8 +52,8 @@ export function Chat() {
 
   useEffect(() => {
     let live = true
-    api
-      .get('/api/chat')
+    chat
+      .read()
       .then((history) => {
         if (!live) return
         show(history)
@@ -65,7 +64,7 @@ export function Chat() {
     return () => {
       live = false
     }
-  }, [round])
+  }, [chat, round])
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' })
@@ -83,7 +82,7 @@ export function Chat() {
   }
 
   // Show the conversation as the server has it, on a load, a refresh or a check.
-  function show(history: Awaited<ReturnType<typeof read>>) {
+  function show(history: Awaited<ReturnType<typeof chat.read>>) {
     setMessages(history.messages)
     setClosed(history.closed)
     setWaiting(replyState(history))
@@ -99,7 +98,7 @@ export function Chat() {
     setUnsent((u) => u.filter((x) => x.id !== mine.id))
     setMessages((m) => [...m, { role: 'customer', text: mine.text, message_id: mine.id }])
     try {
-      const result = await attempt(mine, { read, post }, recheck)
+      const result = await attempt(mine, chat, recheck)
       if (result.kind === 'answered') {
         const { reply, closed } = result.answer
         setMessages((m) => [...m, { role: 'agent', text: reply, message_id: null }])
@@ -136,7 +135,7 @@ export function Chat() {
     sending.current = true
     setBusy(true)
     try {
-      show(await read())
+      show(await chat.read())
     } catch {
       // Leave the note up; the customer can check again.
     } finally {
