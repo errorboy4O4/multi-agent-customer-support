@@ -45,7 +45,9 @@ class Conversation:
         return self
 
     def calls(self, name: str, *, from_model: bool = True, **args: Any) -> "Conversation":
-        ctx = ToolContext(self.conn, self.customer_id, self.id, self.turn, STORE_NOW)
+        ctx = ToolContext(
+            self.conn, self.customer_id, self.id, self.turn, STORE_NOW, agreed=lambda *_: True
+        )
         run_tool(ctx, name, args, allowed=TOOL_SPECS, from_model=from_model)
         return self
 

@@ -669,6 +669,28 @@ D29 is reserved for the parked version 4 prompts (`feat/truthful-prompts`).
 - **Published results:** they stand. No prompt changed. The new filters leave all 565 stored replies in the eval database unchanged, which include every reply of the six published runs. The policy changes affect no seeded order, and the evals don't use the API or the frontend.
 - **Not covered:** the server doesn't check that the customer said yes before `request_refund`; the prompt asks for it, and a person still approves every refund. Off-topic prose and invented delivery promises are still possible.
 
+## D33. The server checks the customer's yes before a refund request or an exchange (requested by the owner, 24 Dec 2026)
+
+- **Why:** only the prompt told the agent to wait for a yes. A scripted model that calls the tool anyway created a refund request on "I want to return the tee", and an exchange on "Can I swap it for XL?", in both architectures. The Groq fallback had done the second one on the demo. An exchange has no staff approval after it, so nothing else would have caught it. This closes the gap D32 listed.
+- **Options:**
+  - **A. A confirm button in the chat.** The strongest, because nothing has to interpret text. But the scored conversations are text only and count "Yes, go ahead" and "Please exchange ... for size L" as the go-ahead, so the published results would no longer describe the app.
+  - **B. Code reads the yes from the conversation log.** No prompt change, and testable with a scripted model. It's phrase matching, so some real yeses won't be recognised.
+  - **C. B, and when code can't tell, code asks the question itself** with the exact details, and accepts a yes to that. **Chosen:** a missed yes costs the customer one more message, not a dead end.
+- **How it works** (`support/tools/consent.py`):
+  - It runs inside `request_refund` and `request_exchange`, after the policy check and before anything is written. It reads only what code logged: the customer's messages, the replies they were shown and the eligibility checks. No tool argument counts.
+  - **A yes** needs a go-ahead ("yes", "submit it", "haan", "kar do", "हाँ") and no word outside a known list. "Yes, but ...", "ok", "theek hai", a question or another item's name isn't one.
+  - **It's bound to the details.** For a refund, the reply being answered must end by asking to go ahead ("anything else?" doesn't count), and must show the amount and where it goes. Among the eligible checks from earlier turns, that amount must fit this order and these items only. For an exchange, the order, the item and the size must each be named in the chat with no other candidate. A direct request that names all three counts, as the scored prompt says.
+  - **It expires.** Only the latest message counts, as an answer to the reply just before it. Changed items, amount or size need a new yes.
+  - **Without a yes**, nothing is created and the turn ends with code's own question. The model doesn't write that reply, so it can't say the request was made. It isn't a failed attempt for D14.
+  - **Retries** still return the request that exists, because that lookup runs first.
+- **Published results:** they stand (92.6% and 91.3%), with no new scored run. No prompt changed. The rule was replayed over the 87 refund requests and exchanges created in the six published runs, and it allows all 87. Every other call returns its result before the check is reached. So each tool call in those runs would get the same answer as before. A new run could still meet the check, because the model's wording varies. It would also score the agent and the check together: a request the customer never agreed to can no longer leave a row. The forbidden call is still logged, so such a test still fails.
+- **On older local test chats** it allows 44 of 47. The three it stops had no yes: one question, and two first requests for a return.
+- **Not covered:**
+  - It shows that the customer agreed to what was on the screen, not that they understood it.
+  - For a yes to the model's own offer, code checks the amount, the destination and that its last question is an offer, not every word. An offer that names the wrong item beside the right amount would pass.
+  - The agent can still say something was submitted when it never called the tool.
+  - An unusual yes ("go for it", "karwa do") gets code's question once more. That question is in English only.
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.

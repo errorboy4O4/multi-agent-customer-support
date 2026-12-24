@@ -30,6 +30,7 @@ from support.agents.memory import to_row
 from support.agents.reply_text import contains_code, customer_text
 from support.agents.spec import ALLOWED, FALLBACK_SCOPE_RULE, load_prompt
 from support.db.messages import Agent, append_message
+from support.tools.consent import asks
 from support.tools.context import ToolContext
 from support.tools.dispatch import run_tool
 from support.tools.schemas import HandoffReason, as_langchain_tools
@@ -205,11 +206,16 @@ def run_tools(deps: TurnDeps, state: TurnState) -> dict[str, Any]:
 
     Each result is saved as a ToolMessage. A create_handoff that succeeds sets the outcome
     to `handoff`; the agent's next step only writes the reply.
+
+    A refund or an exchange the customer hasn't agreed to ends the turn with code's own
+    question (D33). The model doesn't write it: it has just skipped that step, and it could
+    say the request was made.
     """
     agent = state["agent"]
     assert agent is not None, "run_tools runs only after an agent step"
     messages = list(state["messages"])
     outcome = state["outcome"]
+    unconfirmed: list[str] = []
     for call in state["pending"]:
         # After a handoff a human owns the conversation (decision 9): any later call in the
         # same message is refused as not_allowed, still logged and answered.
@@ -224,7 +230,28 @@ def run_tools(deps: TurnDeps, state: TurnState) -> dict[str, Any]:
         messages.append(_answer(deps, call, result, agent))
         if _tool_name(call.name) == "create_handoff" and "error" not in result:
             outcome = "handoff"
+        if "needs_confirmation" in result:
+            unconfirmed.append(result["needs_confirmation"])
+    if unconfirmed and outcome != "handoff":
+        done = _made_this_turn(deps)
+        text = "\n\n".join([*done, asks(dict.fromkeys(unconfirmed))])
+        return _finish(deps, {**state, "messages": messages}, agent, "replied", text)
     return {"messages": messages, "pending": [], "outcome": outcome}
+
+
+def _made_this_turn(deps: TurnDeps) -> list[str]:
+    """What this turn did create, so code's question doesn't hide it."""
+    rows = deps.conn.execute(
+        "SELECT tool_name, args->>'order_id' FROM log.tool_calls WHERE conversation_id = %s"
+        " AND turn = %s AND result->>'created' = 'true' ORDER BY id",
+        (deps.conversation_id, deps.turn),
+    ).fetchall()
+    return [
+        f"Your refund request for order {order_id} has been submitted for approval."
+        if tool == "request_refund"
+        else f"Your exchange for order {order_id} is booked."
+        for tool, order_id in rows
+    ]
 
 
 def gate(deps: TurnDeps, state: TurnState) -> dict[str, Any]:

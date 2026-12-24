@@ -6,6 +6,7 @@ from typing import Any
 import psycopg
 import pytest
 from concurrency import run_in_thread, wait_until_blocked
+from fakes import said_yes
 
 from support.db.conversations import create_conversation
 from support.db.reset import table_hashes
@@ -33,7 +34,7 @@ SEEDED_REQUESTS = 18  # so the first new request after a reset is RR-19 (D10: pi
 
 
 def _ctx(conn: psycopg.Connection, customer_id: int, conversation_id: int = 0) -> ToolContext:
-    return ToolContext(conn, customer_id, conversation_id, turn=1, now=STORE_NOW)
+    return ToolContext(conn, customer_id, conversation_id, turn=1, now=STORE_NOW, agreed=said_yes)
 
 
 def _live(conn: psycopg.Connection, customer_id: int) -> ToolContext:
@@ -168,7 +169,7 @@ def test_eligibility_uses_the_store_clock(conn: psycopg.Connection) -> None:
         (STORE_NOW.replace(day=6, hour=23, minute=59), "eligible"),
         (STORE_NOW.replace(day=7, hour=0), "window_expired"),
     ):
-        ctx = ToolContext(conn, 1, 0, turn=1, now=now)
+        ctx = ToolContext(conn, 1, 0, turn=1, now=now, agreed=said_yes)
         checked = check_refund_eligibility(ctx, "ORD-1001", ["ITM-1001-1"])
         assert checked["items"] == {"ITM-1001-1": verdict}
     refused = request_refund(ctx, **_refund("ORD-1001", 1))

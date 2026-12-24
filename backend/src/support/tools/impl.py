@@ -19,6 +19,7 @@ from support.policy import (
     decide_exchange,
     decide_refund,
 )
+from support.tools.consent import Action, ExchangeAction, RefundAction
 from support.tools.context import ToolContext, ToolError, ToolFn
 from support.tools.facts import load_order_facts
 from support.tools.schemas import HandoffReason
@@ -201,6 +202,30 @@ def _same_request(
     return next((row for row in rows if set(row["items"]) == set(item_ids)), None)
 
 
+def _product_names(ctx: ToolContext, order_id: str) -> dict[str, tuple[str, str]]:
+    """The product name and size of each item in the order, by item ID."""
+    rows = ctx.conn.execute(
+        "SELECT i.id, p.name, v.size FROM store.order_items i"
+        " JOIN store.product_variants v ON v.id = i.variant_id"
+        " JOIN store.products p ON p.id = v.product_id WHERE i.order_id = %s",
+        (order_id,),
+    ).fetchall()
+    return {item_id: (name, size) for item_id, name, size in rows}
+
+
+def _unless_agreed(ctx: ToolContext, action: Action) -> dict[str, Any] | None:
+    """None if the customer agreed to exactly this. If not, the result that makes the graph
+    ask them (nodes.run_tools), and nothing is created (D33)."""
+    if ctx.agreed(ctx.conn, ctx.conversation_id, ctx.turn, action):
+        return None
+    return {
+        "created": False,
+        "needs_confirmation": action.question(),
+        "note": "Not requested. The customer is being asked to confirm this. If their next"
+        " message is a yes, call this tool again with the same arguments.",
+    }
+
+
 def request_refund(
     ctx: ToolContext, order_id: str, item_ids: list[str], reason: str
 ) -> dict[str, Any]:
@@ -219,6 +244,18 @@ def request_refund(
     decision = decide_refund(facts, item_ids, ctx.now)
     if not decision.eligible:
         return {"created": False, "eligible": False, "items": _verdicts(decision)}
+    assert decision.refund_method is not None  # set on every eligible decision
+    names = _product_names(ctx, order_id)
+    ids = tuple(sorted(item_ids))
+    action = RefundAction(
+        order_id,
+        ids,
+        tuple(f"{names[i][0]} ({names[i][1]})" for i in ids),
+        inr(decision.amount_paise),
+        refund_to(decision.refund_method, facts.payment_method),
+    )
+    if (unconfirmed := _unless_agreed(ctx, action)) is not None:
+        return unconfirmed
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         created = cur.execute(
             "INSERT INTO store.refund_requests (order_id, customer_id, amount_paise,"
@@ -296,6 +333,16 @@ def request_exchange(
             return _size_refusal(verdict, sizes, bought, new_size)
         if verdict is not Verdict.ELIGIBLE:
             return {"created": False, "verdict": verdict.value}
+        action = ExchangeAction(
+            order_id,
+            item_id,
+            {i: name for i, (name, _) in _product_names(ctx, order_id).items()},
+            bought,
+            new_size,
+            frozenset(v["size"] for v in sizes),
+        )
+        if (unconfirmed := _unless_agreed(ctx, action)) is not None:
+            return unconfirmed
         variant = next(v for v in sizes if v["size"] == new_size)
         # The order lock doesn't cover stock: an exchange on another order can take the last
         # unit after it was read above. Postgres checks `stock > 0` again after waiting for

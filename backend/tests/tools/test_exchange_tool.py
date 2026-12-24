@@ -11,6 +11,7 @@ from concurrency import (
     set_default_isolation,
     wait_until_blocked,
 )
+from fakes import said_yes
 from psycopg import errors
 
 from support.db.conversations import create_conversation
@@ -31,7 +32,7 @@ TEE_S, TEE_L, TEE_XL = 1, 3, 4  # sizes of the Classic Crew Tee (product 1)
 
 
 def _ctx(conn: psycopg.Connection, customer_id: int, conversation_id: int = 0) -> ToolContext:
-    return ToolContext(conn, customer_id, conversation_id, turn=1, now=STORE_NOW)
+    return ToolContext(conn, customer_id, conversation_id, turn=1, now=STORE_NOW, agreed=said_yes)
 
 
 def _live(conn: psycopg.Connection, customer_id: int) -> ToolContext:
@@ -143,9 +144,9 @@ def test_refused_exchange_changes_nothing(
 
 def test_exchange_window_uses_the_store_clock(conn: psycopg.Connection) -> None:
     # ORD-1001's last day is 6 Dec. The real clock has nothing to do with it.
-    late = ToolContext(conn, 1, 0, turn=1, now=STORE_NOW + timedelta(days=6))
+    late = ToolContext(conn, 1, 0, turn=1, now=STORE_NOW + timedelta(days=6), agreed=said_yes)
     assert request_exchange(late, **_swap("ORD-1001", "XL")) == _refused("window_expired")
-    last_day = ToolContext(conn, 1, 0, turn=1, now=STORE_NOW + timedelta(days=5))
+    last_day = ToolContext(conn, 1, 0, turn=1, now=STORE_NOW + timedelta(days=5), agreed=said_yes)
     assert request_exchange(last_day, **_swap("ORD-1001", "XL")) == _created("ORD-1001", "XL")
 
 

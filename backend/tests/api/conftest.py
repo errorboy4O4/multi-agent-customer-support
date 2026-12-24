@@ -32,6 +32,9 @@ def api(
     db: psycopg.Connection, fresh_db: str, model: ScriptedChatModel, google: FakeGoogleKeys
 ) -> Iterator[TestClient]:
     # `db` resets the store before and after, so every test starts from the seed.
+    # It keeps the log, and the message and session caps count log rows: without this, enough
+    # messages in earlier test files would use up the demo's caps here.
+    db.execute("TRUNCATE log.llm_calls, log.tool_calls, log.messages, log.conversations CASCADE")
     app = create_app(settings_for(fresh_db), chat_client(model), google_keys=google.lookup)
     with TestClient(app) as client:
         yield client
