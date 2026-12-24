@@ -3,12 +3,25 @@
 // dropped: a failed message stays on screen with Copy and Retry, and the composer keeps
 // whatever the customer typed meanwhile.
 
-export type Line = { role: 'customer' | 'agent'; text: string; message_id: string | null }
+export type Line = { role: 'customer' | 'agent'; text: string; message_id: string | null; reply_id: number | null }
 export type Conversation = { messages: Line[]; answering: boolean; closed: boolean }
 
 // The ID is made once, when the customer sends. Every resend carries the same one, and the
 // server saves an ID once, so a copy that turns up late can't be answered twice (D28).
-export type Message = { id: string; text: string }
+// `in_reply_to` is the last reply on screen when it was written, and a resend keeps that too: a
+// "yes" that arrives late must not answer a question the customer hadn't seen (D34).
+export type Message = { id: string; text: string; in_reply_to: number | null }
+
+export function compose(text: string, screen: Line[]): Message {
+  const last = screen.findLast((m) => m.role === 'agent')
+  return { id: crypto.randomUUID(), text, in_reply_to: last?.reply_id ?? null }
+}
+
+// The unsent messages the server doesn't have. One that arrived after all is in the history, so
+// listing it as unconfirmed too would show it twice.
+export function notInHistory<M extends { id: string }>(unsent: M[], history: Line[]): M[] {
+  return unsent.filter((u) => !history.some((m) => m.message_id === u.id))
+}
 
 export type Failure = {
   // 'no': the API refused it before saving anything. 'unknown': there was no answer, the
@@ -90,7 +103,9 @@ function asFailure(e: unknown): Failure {
 
 // Whether the customer's last message still has no reply: 'coming' while the server is writing
 // one, 'missing' if it stopped without one. Used on every load, so a refresh keeps the note.
-export function replyState(c: Pick<Conversation, 'messages' | 'answering'>): 'coming' | 'missing' | null {
+// 'missing' asks the customer to write again, which they can't do in a closed chat.
+export function replyState(c: Conversation): 'coming' | 'missing' | null {
   if (c.messages.at(-1)?.role !== 'customer') return null
-  return c.answering ? 'coming' : 'missing'
+  if (c.answering) return 'coming'
+  return c.closed ? null : 'missing'
 }

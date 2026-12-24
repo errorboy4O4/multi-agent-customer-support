@@ -691,6 +691,38 @@ D29 is reserved for the parked version 4 prompts (`feat/truthful-prompts`).
   - The agent can still say something was submitted when it never called the tool.
   - An unusual yes ("go for it", "karwa do") gets code's question once more. That question is in English only.
 
+## D34. A yes is tied to the exact request it answers (requested by the owner, 24 Dec 2026)
+
+- **Why:** an external review of df500f7 found ways past D33. Each was reproduced first, on unchanged code with a scripted model, in both architectures:
+  - A "Yes" to a refund offer was lost on the way. By the time the customer pressed Retry, the chat was asking about an exchange, and the late "Yes" booked it.
+  - "Yes, size M please" booked XL. "Yes, the tee" requested a refund for the tee and the joggers.
+  - When one question listed two sizes, the order of the model's calls decided which one a "Yes" booked.
+  - "Do you exchange the striped polo from ORD-1022 for XL", without a question mark, booked it.
+  - Offers that contradicted the request counted, such as "your refund is ₹399" before a request for another amount. So did a yes to "Should I cancel the exchange?".
+- **Options:**
+  - **A. A new table of confirmations.** The clearest to read. But `log.tool_calls` already has a row for every call code holds back, with the exact items, size, amount and destination, so the table would be a second copy of it.
+  - **B. Accept a yes only to code's own question.** The simplest rule. But 81 of the 87 refund requests and exchanges in the published runs followed a yes to the model's own words, so the published results would no longer describe the app.
+  - **C. Use the rows in `log.tool_calls` as the record, and read the model's own offers with a list of allowed words. Chosen.**
+- **How it works now** (`support/tools/consent.py`):
+  - **Which reply it answers.** The API gives each reply an ID. The page sends the ID of the last reply on screen with each message, and Retry sends the original one. If that isn't the reply just before the message, a yes agrees to nothing. The ID is saved with the message (migration 011).
+  - **Code's own question.** A yes is checked against the held-back calls: same items by ID, same size, amount and destination. It's good for the next message only, and for one request.
+  - **Two requests for one item** become a numbered choice. A plain "Yes" picks neither. The customer replies with a number, or with the size if only sizes differ.
+  - **A yes that names details** must name all of them: every item, and the new size rather than only the old one.
+  - **The model's own offer** must end with its only question, that question must be the offer, and every word in the reply must be on a list or be one of the request's own details. Another amount, item, order or destination isn't, and neither are "not", "cancel" and "explain".
+  - **A direct request** must be an instruction ("Please exchange ...", "... exchange kar do").
+- **"It's submitted" with no request behind it:** if a reply says so and no tool in the chat has made, returned or mentioned a request, code adds "Please note: no refund or exchange has been requested in this chat." Letting code write every success message was rejected: it would change replies in the scored runs.
+- **Page fixes, each reproduced in a browser first:**
+  - A message that had arrived was shown as answered and also as unconfirmed.
+  - After an approval, Reject still worked on the old row while the list reloaded. The server would have refused it.
+  - A closed chat still said "Please ask again".
+  - A message refused by the demo limit removed the previous message's "Check again".
+- **Published results:** they stand (92.6% and 91.3%), with no new scored run and no prompt change. The new rule allows all 87 refund requests and exchanges created in the six published runs. The added note would have changed none of the 565 stored replies in the eval database. **But the word list was built from those runs**, so 87 of 87 shows that nothing published was lost, not how well the list will do on new wording. On older local chats, which weren't used for the list, it recognised 40 of 44 real yeses. The other four would get one more question. A new scored run could therefore score lower, because the scripted customers don't answer an extra question.
+- **Not covered:**
+  - A yes still shows only that the customer agreed to what was on the screen.
+  - Allowed words can still be combined into something misleading.
+  - The note catches a few phrases, and only while nothing has been requested in the chat. A false claim about a second request gets through.
+  - A tab opened before this deploy sends no reply ID, so its yes to a refund or an exchange doesn't count until the page is reloaded.
+
 ## Open items (logged 25 Nov 2026; not decided yet)
 
 4. When the 50 tests are drafted, add a coverage table mapping each D2a rule to its test IDs. Any rule with no v1 tool (cancellation, exchange, "COD turned off after 2+ RTOs") becomes a handoff case or gets dropped — decided at the tools decision.

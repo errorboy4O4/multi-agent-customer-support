@@ -52,12 +52,14 @@ def run_turn(
     now: datetime,
     on_saved: Callable[[], None] | None = None,
     client_message_id: UUID | None = None,
+    in_reply_to: int | None = None,
 ) -> TurnResult:
     """Run one customer turn. Every check happens before anything is saved or a model runs.
 
     `on_saved` is called once, right after the customer's message is saved and before any
     model runs: the chat route releases its cap lock there (D25). `client_message_id` is
-    saved with the message, so the route can refuse a resend of it (D28).
+    saved with the message, so the route can refuse a resend of it (D28). `in_reply_to` is
+    the reply the page showed when the message was written: a yes counts only for that one (D34).
 
     Raises RuntimeError unless `conn` is an idle autocommit connection, as its tools need
     (M4 review Minor 1); PermissionError if the conversation isn't this customer's (or
@@ -76,7 +78,11 @@ def run_turn(
 
     turn = _customer_turns(conn, conversation_id) + 1
     _answer_open_calls(conn, conversation_id)
-    said = replace(to_row(HumanMessage(text), None), client_message_id=client_message_id)
+    said = replace(
+        to_row(HumanMessage(text), None),
+        client_message_id=client_message_id,
+        in_reply_to=in_reply_to,
+    )
     append_message(conn, conversation_id, said)
     if on_saved is not None:
         on_saved()

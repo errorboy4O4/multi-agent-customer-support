@@ -236,6 +236,8 @@ export interface components {
         ChatMessage: {
             /** Message Id */
             message_id: string | null;
+            /** Reply Id */
+            reply_id: number | null;
             /**
              * Role
              * @enum {string}
@@ -246,6 +248,8 @@ export interface components {
         };
         /** ChatRequest */
         ChatRequest: {
+            /** In Reply To */
+            in_reply_to?: number | null;
             /** Message Id */
             message_id?: string | null;
             /** Text */
@@ -264,6 +268,8 @@ export interface components {
             outcome: "replied" | "handoff" | "step_limit" | "provider_error" | "closed";
             /** Reply */
             reply: string;
+            /** Reply Id */
+            reply_id: number | null;
         };
         /** Customer */
         Customer: {

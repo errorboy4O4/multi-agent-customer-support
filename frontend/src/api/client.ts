@@ -176,9 +176,11 @@ export function chatSession() {
       check()
       return api.get('/api/chat')
     },
-    post: async (mine: { id: string; text: string }) => {
+    post: async (mine: { id: string; text: string; in_reply_to: number | null }) => {
       check()
-      return api.post('/api/chat', { text: mine.text, message_id: mine.id })
+      // Left out when there's none, so this page also works with a server from before D34.
+      const answers = mine.in_reply_to === null ? {} : { in_reply_to: mine.in_reply_to }
+      return api.post('/api/chat', { text: mine.text, message_id: mine.id, ...answers })
     },
   }
 }

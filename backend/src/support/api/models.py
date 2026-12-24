@@ -54,6 +54,9 @@ class ChatRequest(_Request):
     # Made once per message by the page and sent again with every resend (D28). Optional, so
     # a tab opened before a deploy still works.
     message_id: UUID | None = None
+    # The reply_id of the last reply on the page when the customer wrote this; a resend keeps it.
+    # A yes with a message_id but the wrong reply_id, or none, agrees to nothing (D34).
+    in_reply_to: Annotated[int, Field(ge=1, lt=2**63)] | None = None
 
     @field_validator("text")
     @classmethod
@@ -75,6 +78,7 @@ class ChatResponse(BaseModel):
     outcome: Outcome
     handoff_id: str | None  # "HO-<id>" once the conversation has been handed off
     closed: bool  # true after a handoff: the agent no longer answers (M4 decision 9)
+    reply_id: int | None  # sent back as in_reply_to; None if the reply couldn't be saved (D34)
 
 
 class HistoryMessage(BaseModel):
@@ -84,6 +88,7 @@ class HistoryMessage(BaseModel):
 
 class ChatMessage(HistoryMessage):
     message_id: UUID | None  # the page's own ID for a customer message (D28)
+    reply_id: int | None  # an agent message's ID, sent back as in_reply_to (D34)
 
 
 class History(BaseModel):
