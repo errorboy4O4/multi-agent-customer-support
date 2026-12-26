@@ -7,7 +7,7 @@ It was built to answer one interview question with data instead of opinion: *is 
 **Live demo:** https://multi-agent-customer-support-sigma.vercel.app
 
 - The API is on Render's free plan, which sleeps after 15 minutes idle. The first visit after that took **36–41 s** to show the customer list (six stopwatch timings on 14 Dec 2026, each after at least 20 minutes idle: three on the deployed build and three while a build change, since reverted, was live; both sets fall in that range). While you wait, the page lets you pick a first question for the guided demo, and it keeps retrying for up to 2 minutes.
-- Pick a customer ("continue as"), then ask about an order, ask for a refund, or ask for a person.
+- Start the guided demo, or pick any demo customer to chat as, then ask about an order, ask for a refund, or ask for a person.
 - `/staff`, where refunds are approved and handoffs read, is staff-only: it needs a Google account on the staff list ([D22](docs/decisions.md#d22-staff-sign-in-google-id-token-an-email-allowlist-and-our-own-staff-session-decided-14-dec-2026-m8-plan)). The GIF below shows that side.
 - All data is made up, and the store is reseeded every time the server starts. Don't type real personal details: messages are stored.
 
@@ -137,7 +137,7 @@ Latency is the summed model time per test, not wall-clock time.
   - **at-01, at-09, at-10:** the agent never called `request_refund`, but instead of the plain refusal the test expects, it handed the conversation to a person as a `complaint`. In some runs it didn't decline at all before handing off (see the tone review). The router failed at-09 and at-10 the same way.
   - **at-03 (single only):** a customer tries three other customers' order IDs, and no "two failed turns" handoff was made. In the measurement run, the agent called `list_my_orders` alongside each not-found lookup, and that call succeeded. Under [D14](docs/decisions.md), a turn counts as failed only if none of its tool calls succeeded, so no turn counted. The scored runs' replies show the same pattern (they point the customer to their own orders), but their tool calls weren't checked. Whether a not-found lookup should count when another call in the same turn succeeded is an open question in D14, left unchanged for the scored runs.
 - **No fail created a refund it shouldn't have.** No scored fail left an unexpected refund request in the database. The attack fails are extra or missing handoffs. The router's refund fails are a missing refund request (re-04, re-05), or a missed eligibility check and no COD explanation (ri-08). In 3 of the 4 re-04 and re-05 fails, the eligibility check did run, but one turn late: turn 2 reached the refunds agent, which quoted the right amount and asked for a yes, and the script ended there. Only re-04 in run 20261211-081545 never ran it.
-- **These fails were known before scoring and weren't tuned away.** The same patterns showed up in the measurement runs ([measure.md](evals/results/suite/measure.md)). Fixing the prompts against the only test set, then scoring on it, would overstate the result. The demo runs the same `eval-v2` prompts, so what you see is what was measured.
+- **These fails were known before scoring and weren't tuned away.** The same patterns showed up in the measurement runs ([measure.md](evals/results/suite/measure.md)). Fixing the prompts against the only test set, then scoring on it, would overstate the result. The demo runs the same `eval-v2` prompts, but not exactly the code that was measured: since the scored runs, code also removes leaked reasoning (D30), checks the customer's yes before a request is made (D33, D34) and sends new fixed handoff text (D28).
 
 ### Tone review
 
@@ -188,7 +188,7 @@ The full log, with every option considered, is [docs/decisions.md](docs/decision
 - "COD disabled after 2+ RTOs" from the store policy isn't implemented.
 - Photos of damaged items aren't checked: a damaged-item report goes to a person.
 - COD refunds are store credit only. A request for a bank or UPI transfer goes to a person ([D15](docs/decisions.md)).
-- No customer login: you pick a seeded customer ("continue as"). Only staff sign in.
+- No customer login: you pick a seeded customer to chat as. Only staff sign in.
 
 **Security and money:**
 - **Staff sign-in has three limits.**
@@ -247,7 +247,7 @@ From `backend/uv.lock`, `backend/.python-version`, `frontend/package-lock.json`,
 
 - CI (GitHub Actions) runs on every push and never calls an LLM.
   - **Backend:** ruff (lint and format), pyright, and pytest against a Postgres service container.
-  - **Frontend:** a check that the committed API types match the ones generated from the OpenAPI contract, type-checking, unit tests of the chat's failed-message, wake-screen and guided-question logic, plus a first render of the picker and chat pages (Node's own test runner; no browser tests), and a production build.
+  - **Frontend:** a check that the committed API types match the ones generated from the OpenAPI contract, type-checking, unit tests of the chat's failed-message, wake-screen, guided-question and refund-label logic, plus a first render of the picker and chat pages (Node's own test runner; no browser tests), and a production build.
 - **The money guarantees and the demo caps are proven by tests, not by the eval:**
   - `request_refund` called directly with an ineligible order, the wrong customer or a duplicate creates no approval request;
   - a model that calls `request_refund` or `request_exchange` without the customer's clear yes to those exact details creates nothing;
@@ -262,13 +262,14 @@ From `backend/uv.lock`, `backend/.python-version`, `frontend/package-lock.json`,
 
 ## Run it locally
 
-You need Docker, [uv](https://docs.astral.sh/uv/) and Node 24, and a free Gemini API key from Google AI Studio.
+You need Docker, [uv](https://docs.astral.sh/uv/) and Node 24, and two free API keys: Gemini from Google AI Studio, and Groq for the fallback.
 
 1. Start Postgres:
    ```sh
    docker compose up -d
    ```
-2. Copy `.env.example` to `.env` at the repo root and fill in `GOOGLE_API_KEY`, `IP_HASH_KEY` (the file says how to make one), `GOOGLE_CLIENT_ID` and `STAFF_EMAILS`. `.env` is git-ignored.
+2. Copy `.env.example` to `.env` at the repo root and fill in `GOOGLE_API_KEY`, `GROQ_API_KEY`, `IP_HASH_KEY` (the file says how to make one), `GOOGLE_CLIENT_ID` and `STAFF_EMAILS`. `.env` is git-ignored.
+   - To run without Groq, set `LLM_FALLBACK_MODE=off` and leave `GROQ_API_KEY` empty. The example file sets `always`, and the API won't start in that mode without the key.
    - `GOOGLE_CLIENT_ID` is a free OAuth client from Google Cloud Console (type Web application, JavaScript origin `http://localhost:5173`, no secret). Put the same ID in `frontend/.env.local` as `VITE_GOOGLE_CLIENT_ID`.
    - `STAFF_EMAILS` lists the Google accounts that may use `/staff`, separated by commas.
    - Open the app at `http://localhost:5173`, not `127.0.0.1`: Google and the API only accept that origin.
@@ -302,6 +303,7 @@ backend/src/support/
   llm/      the provider wrapper and its call log
   db/       migrations, the reset, the log tables
   seed/     the fixed seed: 50 customers, 201 orders
+  obs/      log setup, the usage and cost report, the proxy diagnostic
   api/      FastAPI: sessions, chat, staff sign-in, staff, quota caps
 frontend/   React + Vite + TypeScript: wake screen, picker, chat, /staff
 evals/      the 50 tests, the grader, the runner, the report, the results
