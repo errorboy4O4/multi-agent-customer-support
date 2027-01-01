@@ -4,6 +4,8 @@ A support system for **Neel Dhaga**, a fictional Indian fashion D2C store. A rou
 
 It was built to answer one interview question with data instead of opinion: *is a router with specialist agents better than one agent with every tool?* Both architectures ran the same 50 scripted conversations, 3 times each, on one pinned model. The results are [below](#results), including where the multi-agent version lost.
 
+https://github.com/user-attachments/assets/5b27f910-01f8-42f7-9b1d-815f0448c1b1
+
 *An 81-second tour, with sound. It was recorded on 22 Dec 2026, so some screens have changed since. The chat replies are the app's own, with the waits trimmed, and the staff scenes use a local test store. The reply that says "a person will take it from here" isn't true in this demo: staff can read a handoff, but can't answer it (see [Known limitations](#known-limitations)).*
 
 **Live demo:** https://multi-agent-customer-support-sigma.vercel.app
