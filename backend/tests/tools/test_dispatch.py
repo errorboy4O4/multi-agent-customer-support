@@ -279,6 +279,17 @@ def test_values_postgres_cannot_store_are_invalid_and_logged(
 
 
 @pytest.mark.db
+def test_a_typed_backslash_u0000_is_ordinary_text(
+    db2: psycopg.Connection, ctx: ToolContext
+) -> None:
+    # Six typed characters, not a NUL: Postgres stores them, so the call must go through.
+    args = {"reason": "human_requested", "summary": r"Customer said: my code is \u0000"}
+    result = run_tool(ctx, "create_handoff", args, allowed=ALL_TOOLS)
+    assert "error" not in result
+    assert _rows(db2, ctx) == [(3, "create_handoff", args, result, None)]
+
+
+@pytest.mark.db
 def test_garbled_tool_name_is_still_logged(db2: psycopg.Connection, ctx: ToolContext) -> None:
     # M1: Gemini's tool name came back garbled in 3 of 59 scored cases.
     result = run_tool(ctx, "get_order\x00", {}, allowed=ALL_TOOLS, registry={})

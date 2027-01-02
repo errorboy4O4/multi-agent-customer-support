@@ -102,6 +102,20 @@ def test_router_sends_each_handoff_label_to_the_handoff_node(
     assert (result.outcome, result.agent, result.reply) == ("handoff", "handoff", reply)
 
 
+def test_handoff_node_takes_a_typed_backslash_u0000(
+    db: psycopg.Connection, db2: psycopg.Connection
+) -> None:
+    client, _ = _client([AIMessage("human_requested")])
+    conversation = _conversation(db, "router")
+    result = _turn(db, client, conversation, r"I want a person, my code is \u0000")
+    assert result.outcome == "handoff"
+    summaries = db2.execute(
+        "SELECT summary FROM store.handoffs WHERE conversation_id = %s", (conversation,)
+    ).fetchall()
+    assert len(summaries) == 1
+    assert summaries[0][0].endswith(r"my code is \u0000")
+
+
 def test_router_reply_is_logged_as_a_system_row(
     db: psycopg.Connection, db2: psycopg.Connection
 ) -> None:

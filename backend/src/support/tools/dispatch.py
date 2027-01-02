@@ -97,7 +97,9 @@ def _postgres_can_store(value: Any) -> bool:
         text.encode("utf-8")  # fails on a lone surrogate
     except (TypeError, ValueError):
         return False
-    return "\\u0000" not in text  # json.dumps writes NUL as \u0000
+    # json.dumps writes NUL as \u0000. Drop the escaped backslashes first: someone typing those
+    # six characters gives \\u0000, which Postgres can store.
+    return "\\u0000" not in text.replace("\\\\", "")
 
 
 def _log_call(
