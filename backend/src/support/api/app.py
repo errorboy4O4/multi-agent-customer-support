@@ -25,6 +25,9 @@ from support.db.migrate import apply_migrations
 from support.db.reset import reset_store
 from support.llm.client import ChatClient
 
+# A larger body gets a 413 before it is read, so a stranger can't fill the server's memory. The
+# longest allowed message is about 12 KB, when JSON escapes every character.
+MAX_BODY_BYTES = 64 * 1024
 DATABASE_DOWN = "The database isn't answering yet. Try again in a minute."
 
 
@@ -47,6 +50,7 @@ def create_app(
         docs_url="/docs" if docs else None,
         redoc_url="/redoc" if docs else None,
         openapi_url="/openapi.json" if docs else None,
+        max_body_size=MAX_BODY_BYTES,
     )
     app.state.settings = settings
     app.state.client = client
