@@ -1,6 +1,7 @@
 """Health, the picker, sessions and chat (M6 plan, Task 2; Review Focus 1-3)."""
 
 import json
+from collections.abc import Iterator
 
 import psycopg
 import pytest
@@ -11,7 +12,8 @@ from langchain_core.messages import AIMessage
 from langchain_core.messages.tool import tool_call
 
 from support.agents.nodes import FIXED_REPLIES
-from support.api.app import create_app
+from support.api.app import MAX_BODY_BYTES, create_app
+from support.api.models import MAX_MESSAGE_LENGTH
 from support.api.quota import hash_ip
 from support.auth.tokens import token_hash
 from support.db.reset import reset_store
@@ -254,3 +256,30 @@ def test_cors_allows_only_the_frontend_origin(api: TestClient) -> None:
 
     assert preflight(ORIGIN).get("access-control-allow-origin") == ORIGIN
     assert "access-control-allow-origin" not in preflight("https://elsewhere.example.test")
+
+
+@pytest.mark.parametrize("path", ["/api/sessions", "/api/chat", "/api/staff/login"])
+@pytest.mark.parametrize("declared", [True, False], ids=["content-length", "streamed"])
+def test_a_body_over_the_limit_is_refused(api: TestClient, path: str, declared: bool) -> None:
+    # No token: anyone can send this, and the free server has 512 MB of memory.
+    def chunks() -> Iterator[bytes]:  # no Content-Length, so the server has to count
+        yield b"a" * MAX_BODY_BYTES
+        yield b"a"
+
+    headers = {"Content-Type": "application/json"}
+    body = b"a" * (MAX_BODY_BYTES + 1) if declared else chunks()
+    response = api.post(path, content=body, headers=headers)
+    assert response.status_code == 413
+
+
+def test_the_longest_allowed_message_fits_the_body_limit(
+    api: TestClient, model: ScriptedChatModel
+) -> None:
+    headers = start(api)
+    model.replies.extend([AIMessage("orders"), AIMessage("Thanks.")])
+    # json.dumps escapes each emoji to 12 bytes, the largest a character can be.
+    body = json.dumps({"text": "\U0001f600" * MAX_MESSAGE_LENGTH})
+    response = api.post(
+        "/api/chat", content=body, headers={**headers, "Content-Type": "application/json"}
+    )
+    assert response.status_code == 200
